@@ -1,0 +1,63 @@
+/* Kaushal Pragati – router & start-up */
+'use strict';
+var LOGGED_IN = false;
+function route(h) { if (location.hash === h) handleRoute(); else location.hash = h; }
+function handleRoute() {
+  closeModal();
+  if (!LOGGED_IN || !S.user) return viewLogin();
+  var h = location.hash || '#dashboard', parts = h.slice(1).split('/'), top = parts[0];
+  var setupDone = isSetupDone();
+  if (!setupDone && ['setup', 'settings'].indexOf(top) < 0) { if (S.profile && S.profile.setupDone) { /* masters became incomplete */ } else return route('#setup/1'); }
+  $('#bottomnav').classList.toggle('hidden', !setupDone && top === 'setup');
+  $$('#bottomnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === top || (top === 'section' && a.dataset.tab === 'dashboard') || (['form', 'checkin'].indexOf(top) >= 0 && a.dataset.tab === 'new') || (top === 'view' && a.dataset.tab === 'forms')); });
+  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
+  try {
+    if (top === 'dashboard' || top === '') return viewDashboard();
+    if (top === 'forms') return viewForms();
+    if (top === 'new') return viewNew();
+    if (top === 'masters') return viewMasters();
+    if (top === 'settings') return viewSettings();
+    if (top === 'setup') return viewSetup(Number(parts[1]) || 1);
+    if (top === 'checkin') return viewCheckin();
+    if (top === 'section') return viewSection(parts[1]);
+    if (top === 'view') return viewForm(parts[1]);
+    if (top === 'form') return parts[1] === 'session' ? viewSessionForm(parts[2]) : viewActivityForm(parts[1], parts[2]);
+    return viewDashboard();
+  } catch (e) {
+    console.error(e);
+    render('<div class="alert err">' + L('कुछ गड़बड़ हुई: ', 'Something went wrong: ') + esc(e.message) + '</div><a class="btn" href="#dashboard">' + L('डैशबोर्ड', 'Dashboard') + '</a>');
+  }
+}
+
+function start() {
+  setTheme(localStorage.getItem('kp_theme') || 'light');
+  document.documentElement.lang = LANG; applyStaticLang();
+  $('#backBtn').onclick = function () { history.length > 1 ? history.back() : route('#dashboard'); };
+  $('#syncBtn').onclick = function () { syncNow(true); };
+  window.addEventListener('online', function () { updateTopbar(); syncNow(); });
+  window.addEventListener('offline', updateTopbar);
+  window.addEventListener('hashchange', handleRoute);
+  window.onSynced = function () { var t = (location.hash || '').slice(1).split('/')[0]; if (['dashboard', 'forms', 'view', ''].indexOf(t) >= 0) handleRoute(); };
+  setInterval(function () { syncNow(); }, 180000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { syncNow(); maybeNotify(); } });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  DB.open().then(loadState).then(loadStatic).then(function () { return kvGet('session'); }).then(function (sess) {
+    LOGGED_IN = !!(sess && S.user);
+    updateTopbar();
+    handleRoute();
+    if (LOGGED_IN) { ensureAllCurricula().catch(function () {}); syncNow(); maybeNotify(); }
+  }).catch(function (e) {
+    render('<div class="alert err">' + L('ऐप शुरू नहीं हो सका: ', 'App could not start: ') + esc(e && e.message) + '<br>' + L('पहली बार ऐप खोलने के लिए इंटरनेट आवश्यक है।', 'Internet is needed to open the app the first time.') + '</div>');
+  });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      reg.addEventListener('updatefound', function () {
+        var nw = reg.installing; if (!nw) return;
+        nw.addEventListener('statechange', function () { if (nw.state === 'installed' && navigator.serviceWorker.controller) toast(L('नया संस्करण तैयार – ऐप दोबारा खोलें', 'New version ready – reopen the app'), 6000); });
+      });
+    }).catch(function () {});
+  }
+}
+var _viewLogin = viewLogin;
+viewLogin = function (m) { LOGGED_IN = false; _viewLogin(m); };
+document.addEventListener('DOMContentLoaded', start);
