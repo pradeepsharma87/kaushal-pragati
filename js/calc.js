@@ -6,6 +6,14 @@ function sectionRoster(sec) {
   return S.students.filter(function (s) { return s.secId === sec.id || (s.prevSecs || []).indexOf(sec.id) >= 0; });
 }
 function activeStudents(sec) { return S.students.filter(function (s) { return s.secId === sec.id && s.active !== false; }).sort(byRoll); }
+/* term (session) dates: school level from profile, section may start later */
+function termOf(sec) {
+  var p = S.profile || {}, y = Number(academicYear().slice(0, 4));
+  var start = (sec && sec.start) || p.termStart || (y + '-04-01'), end = p.termEnd || ((y + 1) + '-02-28');
+  return { start: start, end: end };
+}
+function daysBetween(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5); }
+function paceStatus(p) { if (p === null) return { key: 'na', icon: '⚪', label: L('अभी नहीं', 'Not yet') }; if (p >= 90) return { key: 'ok', icon: '🟢', label: L('समय पर', 'On track') }; if (p >= 70) return { key: 'slow', icon: '🟡', label: L('थोड़ा पीछे', 'Slightly behind') }; return { key: 'behind', icon: '🔴', label: L('बहुत पीछे', 'Far behind') }; }
 function byRoll(a, b) { var x = num(a.roll, 1e9), y = num(b.roll, 1e9); return x === y ? String(a.roll).localeCompare(String(b.roll)) : x - y; }
 function rosterOn(sec, date) {
   return sectionRoster(sec).filter(function (s) { return (!s.joined || s.joined <= date) && (!s.leftOn || s.leftOn >= date) && (s.secId === sec.id || (s.secTo && s.secTo[sec.id] && s.secTo[sec.id] >= date)); });
@@ -89,8 +97,7 @@ function sectionStats(sec) {
     return { e: e, done: done, req: e.req || 1 };
   });
   var fvEv = eventsOf(sec).filter(function (e) { return e.name === 'Field visit'; })[0];
-  o.fv = { done: acts.filter(function (a) { return a.atype === 'visit' && a.visitKind === 'Field visit'; }).length, req: fvEv ? (fvEv.req || 3) : 3 };
-  o.exv = acts.filter(function (a) { return a.atype === 'visit' && a.visitKind === 'Exposure visit'; }).length;
+  o.fv = { done: acts.filter(function (a) { return a.atype === 'visit'; }).length, req: fvEv ? (fvEv.req || 3) : 3 };
   o.ojt = acts.filter(function (a) { return a.atype === 'ojt'; });
   o.gl = acts.filter(function (a) { return a.atype === 'guest'; }).length;
   // students: exposure, attendance, remedial
@@ -109,19 +116,33 @@ function sectionStats(sec) {
   o.rush = t.order.filter(function (id) { return t.map[id].rush; }); o.drag = t.order.filter(function (id) { return t.map[id].drag; });
   o.next = t.order.filter(function (id) { return t.map[id].state === 'not'; }).slice(0, 3);
   o.counts = { verified: 0, claimed: 0, started: 0, not: 0 }; t.order.forEach(function (id) { o.counts[t.map[id].state]++; });
+  // completion % of theory / practical hours, and pace against the term
+  o.thPct = pct(o.thA, o.thP); o.prPct = pct(o.prA, o.prP);
+  o.P = o.A.P + o.B.P;
+  var tm = termOf(sec), total = Math.max(1, daysBetween(tm.start, tm.end)), gone = daysBetween(tm.start, today());
+  o.term = tm; o.elapsed = Math.max(0, Math.min(1, gone / total));
+  o.expected = r1(o.P * o.elapsed);
+  o.pace = o.expected > 0 ? Math.round(o.hours / o.expected * 100) : null;
+  o.covVsTime = o.elapsed > 0 ? Math.round(o.cov / (o.elapsed * 100) * 100) : null;
+  o.fast = o.covVsTime !== null && o.covVsTime > 130;
+  o.status = paceStatus(o.pace);
+  o.eta = (o.hours > 0 && gone > 0) ? addDays(tm.start, Math.round(gone * o.P / o.hours)) : null;
+  o.voids = S.forms.filter(function (f) { return f.secId === sec.id && f.status === 'void'; }).length;
+  o.pendingSync = S.forms.filter(function (f) { return f.secId === sec.id && f.status !== 'draft' && f.sync !== 'synced'; }).length;
   return o;
 }
 
 function overallStats(statsList) {
-  var o = { P: 0, C: 0, thP: 0, thA: 0, prP: 0, prA: 0, pres: 0, poss: 0, held: 0, fvDone: 0, fvReq: 0, evDone: 0, evReq: 0, gl: 0, ojt: 0, remedial: 0, students: 0 };
+  var o = { P: 0, C: 0, thP: 0, thA: 0, prP: 0, prA: 0, pres: 0, poss: 0, held: 0, hrs: 0, exp: 0, fvDone: 0, fvReq: 0, evDone: 0, evReq: 0, gl: 0, ojt: 0, remedial: 0, students: 0 };
   statsList.forEach(function (x) {
     if (!x) return;
-    o.P += x.A.P + x.B.P; o.C += x.A.C + x.B.C; o.thP += x.thP; o.thA += x.thA; o.prP += x.prP; o.prA += x.prA; o.held += x.held;
+    o.P += x.A.P + x.B.P; o.C += x.A.C + x.B.C; o.hrs += x.hours; o.exp += x.expected; o.thP += x.thP; o.thA += x.thA; o.prP += x.prP; o.prA += x.prA; o.held += x.held;
     o.fvDone += Math.min(x.fv.done, x.fv.req); o.fvReq += x.fv.req; o.gl += x.gl; o.ojt += x.ojt.length ? 1 : 0; o.remedial += x.remedial; o.students += x.students.length;
     x.events.forEach(function (e) { o.evDone += Math.min(e.done, e.req); o.evReq += e.req; });
     sessionsOf(x.sec).forEach(function (f) { if (f.held) { o.pres += num(f.present); o.poss += num(f.enrolled); } });
   });
-  o.cov = pct(o.C, o.P); o.att = pct(o.pres, o.poss);
+  o.cov = pct(o.C, o.P); o.att = pct(o.pres, o.poss); o.thPct = pct(o.thA, o.thP); o.prPct = pct(o.prA, o.prP);
+  o.pace = o.exp > 0 ? Math.round(o.hrs / o.exp * 100) : null; o.status = paceStatus(o.pace);
   return o;
 }
 

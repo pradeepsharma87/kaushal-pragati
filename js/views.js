@@ -7,18 +7,18 @@ function statusBadge(f) {
 }
 function formTitle(f) {
   if (f.type === 'session') return '📘 ' + L('दैनिक सत्र', 'Daily session') + (f.held ? '' : ' – ' + L('नहीं हुआ', 'not held'));
-  var m = ATYPES[f.atype]; return m[0] + ' ' + LL(m[1]) + (f.eventName ? ' – ' + f.eventName : f.visitKind ? ' – ' + f.visitKind : '');
+  var m = ATYPES[f.atype]; return m[0] + ' ' + LL(m[1]) + (f.eventName ? ' – ' + f.eventName : f.place ? ' – ' + f.place : f.person ? ' – ' + f.person : '');
 }
 
 /* ================= REMINDERS (every 48 h) ================= */
 function reminders() {
   var out = [], H = CFG.REMINDER_HOURS * 36e5, now = Date.now();
   if (!isSetupDone()) return out;
-  var last = S.forms.filter(function (f) { return f.type === 'session' && f.status === 'submitted'; }).map(function (f) { return new Date(f.date + 'T12:00:00').getTime(); }).sort().pop();
+  var last = myForms().filter(function (f) { return f.type === 'session' && f.status === 'submitted'; }).map(function (f) { return new Date(f.date + 'T12:00:00').getTime(); }).sort().pop();
   if (!last || now - last > H) out.push(L('पिछले ' + CFG.REMINDER_HOURS + ' घंटे में कोई दैनिक सत्र दर्ज नहीं हुआ – आज का सत्र (या "सत्र नहीं हुआ") दर्ज करें।', 'No daily session in the last ' + CFG.REMINDER_HOURS + ' hours – record today\'s session (or "not held").'));
   var oldPending = S.outbox.filter(function (o) { return now - o.seq > H; }).length;
   if (oldPending) out.push(L(oldPending + ' रिकॉर्ड ' + CFG.REMINDER_HOURS + ' घंटे से sync नहीं हुए – इंटरनेट चालू करके ↻ दबाएँ।', oldPending + ' records unsynced for ' + CFG.REMINDER_HOURS + ' hours – connect and tap ↻.'));
-  var drafts = S.forms.filter(function (f) { return f.status === 'draft' && now - new Date(f.created || now).getTime() > H; }).length;
+  var drafts = myForms().filter(function (f) { return f.status === 'draft' && now - new Date(f.created || now).getTime() > H; }).length;
   if (drafts) out.push(L(drafts + ' ड्राफ्ट फॉर्म अधूरे हैं – सबमिट या डिलीट करें।', drafts + ' draft forms are pending – submit or delete them.'));
   if (!checkinToday()) out.push(L('आज का Check-in बाकी है।', 'Today\'s check-in is pending.'));
   if (S.authError) out.push(L('सर्वर सत्र समाप्त – Settings से लॉगआउट करके इंटरनेट के साथ दोबारा लॉगिन करें।', 'Server session expired – log out from Settings and log in again with internet.'));
@@ -37,10 +37,10 @@ function maybeNotify() {
 /* ================= DASHBOARD ================= */
 function viewDashboard() {
   if (!isSetupDone()) return route('#setup/1');
-  var secs = S.sections.filter(function (s) { return s.active !== false; });
+  var secs = mySections();
   var stats = secs.map(sectionStats), o = overallStats(stats);
   var cnt = { draft: 0, pending: 0, synced: 0, void: 0 };
-  S.forms.forEach(function (f) { if (f.status === 'draft') cnt.draft++; else if (f.status === 'void') cnt.void++; else if (f.sync === 'synced') cnt.synced++; else cnt.pending++; });
+  myForms().forEach(function (f) { if (f.status === 'draft') cnt.draft++; else if (f.status === 'void') cnt.void++; else if (f.sync === 'synced') cnt.synced++; else cnt.pending++; });
   var ci = checkinToday(), rem = reminders();
   var h = '<div class="row between"><h1 style="margin:0">' + L('नमस्ते, ', 'Hello, ') + esc((S.profile.name || '').split(' ')[0]) + '</h1><span class="small muted">' + fmtDate(today()) + '</span></div>' +
     '<p class="small muted" style="margin-top:2px">' + esc(S.profile.school) + '</p>' +
@@ -50,8 +50,9 @@ function viewDashboard() {
     '<h2>' + L('समग्र प्रगति', 'Overall progress') + '</h2>' +
     '<div class="grid2 grid-k" style="margin-bottom:12px">' +
     kpi(o.cov + '%', L('पाठ्यक्रम कवरेज (A+B)', 'Curriculum coverage (A+B)'), '') +
-    kpi(r1(o.thA) + ' / ' + r1(o.thP) + ' h', L('सैद्धांतिक घंटे', 'Theory hours'), 'blue') +
-    kpi(r1(o.prA) + ' / ' + r1(o.prP) + ' h', L('प्रायोगिक घंटे', 'Practical hours'), 'gold') +
+    kpiPct(o.thPct, r1(o.thA) + ' / ' + r1(o.thP) + ' h', L('सैद्धांतिक घंटे पूर्ण', 'Theory hours completed'), 'blue') +
+    kpiPct(o.prPct, r1(o.prA) + ' / ' + r1(o.prP) + ' h', L('प्रायोगिक घंटे पूर्ण', 'Practical hours completed'), 'gold') +
+    kpi(o.pace === null ? '—' : o.status.icon + ' ' + o.pace + '%', L('गति (Pace) – ', 'Pace – ') + o.status.label, o.status.key === 'behind' ? 'red' : o.status.key === 'slow' ? 'gold' : '') +
     kpi(o.att + '%', L('छात्र उपस्थिति', 'Student attendance'), o.att < 60 ? 'red' : '') +
     kpi(o.fvDone + ' / ' + o.fvReq, L('फ़ील्ड विज़िट', 'Field visits'), '') +
     kpi(o.evDone + ' / ' + o.evReq, L('परीक्षा/वाइवा/CCE आदि', 'Exams/viva/CCE etc.'), 'blue') +
@@ -61,9 +62,10 @@ function viewDashboard() {
     stats.map(function (x, i) {
       if (!x) return '<div class="card">' + esc(secLabel(secs[i])) + ' – ' + L('पाठ्यक्रम लोड नहीं हुआ (इंटरनेट से एक बार खोलें)', 'curriculum not loaded (open once with internet)') + '</div>';
       return '<div class="card" data-open="' + x.sec.id + '" style="cursor:pointer"><div class="row between"><b>' + esc(secLabel(x.sec)) + '</b><span class="pill-num">' + x.cov + '%</span></div>' +
+        '<div class="small" style="margin-top:2px">' + x.status.icon + ' ' + x.status.label + (x.pace !== null ? ' · Pace ' + x.pace + '%' : '') + (x.fast ? ' · ⬆ ' + L('बहुत तेज़', 'very fast') : '') + '</div>' +
         '<div class="small muted" style="margin:4px 0">Part A ' + x.covA + '% · Part B ' + x.covB + '% · LO ✓' + x.counts.verified + ' ◉' + x.counts.claimed + ' ◐' + x.counts.started + ' ○' + x.counts.not + '</div>' + bar(x.cov) +
         '<div class="grid3 small" style="margin-top:8px"><div>' + L('सत्र', 'Sessions') + '<br><b>' + x.held + '</b></div><div>' + L('उपस्थिति', 'Attendance') + '<br><b>' + x.att + '%</b></div><div>' + L('एक्सपोज़र', 'Exposure') + '<br><b>' + (x.expAvg === null ? '—' : x.expAvg + '%') + '</b></div>' +
-        '<div>' + L('थ्योरी', 'Theory') + '<br><b>' + r1(x.thA) + '/' + r1(x.thP) + 'h</b></div><div>' + L('प्रैक्टिकल', 'Practical') + '<br><b>' + r1(x.prA) + '/' + r1(x.prP) + 'h</b></div><div>' + L('फ़ील्ड विज़िट', 'Field visits') + '<br><b>' + x.fv.done + '/' + x.fv.req + '</b></div></div>' +
+        '<div>' + L('थ्योरी', 'Theory') + '<br><b>' + x.thPct + '%</b> <span class="tiny muted">' + r1(x.thA) + '/' + r1(x.thP) + 'h</span></div><div>' + L('प्रैक्टिकल', 'Practical') + '<br><b>' + x.prPct + '%</b> <span class="tiny muted">' + r1(x.prA) + '/' + r1(x.prP) + 'h</span></div><div>' + L('फ़ील्ड विज़िट', 'Field visits') + '<br><b>' + x.fv.done + '/' + x.fv.req + '</b></div></div>' +
         '<div class="tiny muted" style="margin-top:6px">' + L('विस्तृत रिपोर्ट के लिए टैप करें →', 'Tap for detailed report →') + '</div></div>';
     }).join('') +
     '<div class="btns no-print"><button class="btn ghost" id="dShare">' + L('WhatsApp पर साझा करें', 'Share on WhatsApp') + '</button><button class="btn ghost" id="dPrint">' + L('PDF / प्रिंट', 'PDF / Print') + '</button></div>';
@@ -76,6 +78,7 @@ function viewDashboard() {
     shareText(t);
   };
 }
+function kpiPct(p, sub, l, cls) { return '<div class="kpi ' + (cls || '') + '"><div class="v">' + p + '%</div><div class="l">' + esc(l) + '</div><div class="tiny muted">' + esc(sub) + '</div>' + bar(p, cls === 'gold' ? 'gold' : cls === 'blue' ? 'blue' : '') + '</div>'; }
 function kpi(v, l, cls) { return '<div class="kpi ' + (cls || '') + '"><div class="v">' + esc(v) + '</div><div class="l">' + esc(l) + '</div></div>'; }
 
 /* ================= SECTION REPORT ================= */
@@ -86,12 +89,17 @@ function viewSection(id) {
   t.order.forEach(function (lid) { var lo = t.map[lid].lo, k = lo.p + '|' + lo.u; (units[k] = units[k] || { lo: lo, ids: [] }).ids.push(lid); });
   var h = '<h1>' + esc(secLabel(sec)) + '</h1><p class="small muted">' + esc(sec.sector) + ' · ' + esc(S.profile.school) + ' · ' + fmtDate(today()) + '</p>' +
     '<div class="grid2 grid-k" style="margin-bottom:12px">' + kpi(x.cov + '%', L('कुल कवरेज', 'Total coverage')) + kpi(x.covA + '%', 'Part A', 'blue') + kpi(x.covB + '%', 'Part B', 'gold') + kpi(x.practicalShare + '%', L('प्रायोगिक हिस्सा (शुरू LO)', 'Practical share (started LOs)'), x.practicalShare < 35 ? 'red' : '') + '</div>' +
+    '<div class="card"><h2>' + L('गति (Pace)', 'Pace') + '</h2><div class="row between"><b>' + x.status.icon + ' ' + x.status.label + '</b><span class="pill-num">' + (x.pace === null ? '—' : x.pace + '%') + '</span></div>' + bar(Math.min(100, x.pace || 0), x.status.key === 'behind' ? '' : 'blue') +
+    '<table class="tbl" style="margin-top:8px">' + reqRow(L('सत्र अवधि', 'Term'), fmtDate(x.term.start) + ' → ' + fmtDate(x.term.end), '') + reqRow(L('सत्र का बीता हिस्सा', 'Term elapsed'), Math.round(x.elapsed * 100) + '%', '') +
+    reqRow(L('अब तक अपेक्षित घंटे', 'Expected hours till date'), x.expected, '') + reqRow(L('दर्ज घंटे', 'Hours logged'), r1(x.hours), '') +
+    reqRow(L('कवरेज बनाम समय', 'Coverage vs time'), x.covVsTime === null ? '—' : x.covVsTime + '%' + (x.fast ? ' ⬆ ' + L('बहुत तेज़ – जाँचें', 'very fast – check') : ''), '') +
+    reqRow(L('इस गति से पूर्णता', 'Completion at this pace'), x.eta ? fmtDate(x.eta) + (x.eta > x.term.end ? ' ⚠ ' + L('सत्र के बाद', 'after term end') : ' ✓') : '—', '') + '</table></div>' +
     '<div class="card"><h2>' + L('निर्धारित आवश्यकताएँ बनाम पूर्ण', 'Required vs completed') + '</h2><table class="tbl">' +
-    reqRow(L('सैद्धांतिक घंटे', 'Theory hours'), r1(x.thA), r1(x.thP)) + reqRow(L('प्रायोगिक घंटे', 'Practical hours'), r1(x.prA), r1(x.prP)) +
-    reqRow(L('फ़ील्ड विज़िट', 'Field visits'), x.fv.done, x.fv.req) +
+    reqRow(L('सैद्धांतिक घंटे', 'Theory hours'), r1(x.thA) + ' (' + x.thPct + '%)', r1(x.thP)) + reqRow(L('प्रायोगिक घंटे', 'Practical hours'), r1(x.prA) + ' (' + x.prPct + '%)', r1(x.prP)) +
+    reqRow(L('फ़ील्ड / एक्सपोज़र विज़िट', 'Field / exposure visits'), x.fv.done, x.fv.req) +
     x.events.map(function (e) { return reqRow(e.e.part.split(' – ')[0] + ' · ' + e.e.name, e.done, e.req); }).join('') +
     reqRow(L('OJT / इंटर्नशिप', 'OJT / internship'), x.ojt.length ? L('हाँ', 'Yes') + ' (' + x.ojt.length + ')' : L('नहीं', 'No'), '—') +
-    reqRow(L('एक्सपोज़र विज़िट', 'Exposure visits'), x.exv, '—') + reqRow(L('अतिथि व्याख्यान', 'Guest lectures'), x.gl, '—') +
+    reqRow(L('अतिथि व्याख्यान', 'Guest lectures'), x.gl, '—') +
     reqRow(L('सत्र हुए / नहीं हुए', 'Sessions held / not held'), x.held, x.notHeld) + '</table></div>' +
     (x.rush.length || x.drag.length ? '<div class="alert">' + (x.rush.length ? '⚡ ' + L('जल्दी पूर्ण LO (घंटे 50% से कम): ', 'Rushed LOs (hours < 50%): ') + x.rush.length + '<br>' : '') + (x.drag.length ? '🐢 ' + L('लंबे खिंचे LO (घंटे 150% से अधिक): ', 'Dragging LOs (hours > 150%): ') + x.drag.length : '') + '</div>' : '') +
     (x.next.length ? '<div class="card"><h3>' + L('अगले लंबित LO', 'Next pending LOs') + '</h3>' + x.next.map(function (lid) { return '<div class="small">○ ' + esc(loName(t.map[lid].lo)) + '</div>'; }).join('') + '</div>' : '') +
@@ -129,12 +137,12 @@ var _fFilter = { type: 'all', status: 'all' };
 function viewForms() {
   var types = [['all', 'सभी|All'], ['session', 'दैनिक सत्र|Sessions'], ['event', 'शैक्षणिक|Events'], ['ojt', 'OJT|OJT'], ['visit', 'विज़िट|Visits'], ['guest', 'अतिथि व्याख्यान|Guest'], ['checkin', 'Check-in|Check-in']];
   var stats = [['all', 'सभी|All'], ['draft', 'ड्राफ्ट|Draft'], ['pending', 'Sync बाकी|Pending'], ['synced', 'Synced|Synced'], ['void', 'Void|Void']];
-  var items = S.forms.map(function (f) { return f; });
+  var items = myForms();
   if (_fFilter.type === 'checkin') items = S.checkins.map(function (c) { return Object.assign({ status: 'submitted', type: 'checkin' }, c); });
   else items = items.filter(function (f) { return _fFilter.type === 'all' || (f.type === 'session' ? 'session' : f.atype) === _fFilter.type; });
   items = items.filter(function (f) { var s = f.status === 'draft' ? 'draft' : f.status === 'void' ? 'void' : f.sync === 'synced' ? 'synced' : 'pending'; return _fFilter.status === 'all' || s === _fFilter.status; })
     .sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || String(b.created || '').localeCompare(String(a.created || '')); });
-  var counts = {}; types.forEach(function (t) { counts[t[0]] = t[0] === 'all' ? S.forms.length : t[0] === 'checkin' ? S.checkins.length : S.forms.filter(function (f) { return (f.type === 'session' ? 'session' : f.atype) === t[0]; }).length; });
+  var counts = {}; types.forEach(function (t) { counts[t[0]] = t[0] === 'all' ? myForms().length : t[0] === 'checkin' ? S.checkins.length : myForms().filter(function (f) { return (f.type === 'session' ? 'session' : f.atype) === t[0]; }).length; });
   render('<h1>' + L('मेरे फॉर्म', 'My forms') + '</h1>' +
     '<div class="tabs">' + types.map(function (t) { return '<button class="chip' + (_fFilter.type === t[0] ? ' on' : '') + '" data-ft="' + t[0] + '">' + LL(t[1]) + ' (' + counts[t[0]] + ')</button>'; }).join('') + '</div>' +
     '<div class="tabs">' + stats.map(function (t) { return '<button class="chip' + (_fFilter.status === t[0] ? ' on' : '') + '" data-fs="' + t[0] + '">' + LL(t[1]) + '</button>'; }).join('') + '</div>' +
@@ -152,7 +160,7 @@ function viewForms() {
 }
 function exportFormsCSV(items) {
   var rows = [['Record ID', 'Type', 'Status', 'Sync', 'Date', 'Class', 'Section', 'Job role', 'Held', 'Reason', 'Hours', 'Session type', 'LOs', 'Enrolled', 'Present', 'Event/Visit', 'Place', 'Remarks']];
-  items.forEach(function (f) { rows.push([f.id, f.type === 'session' ? 'Session' : f.type === 'checkin' ? 'Check-in' : f.atype, f.status, f.sync, f.date, f.cls, f.sec, f.jrName, f.type === 'session' ? (f.held ? 'Yes' : 'No') : '', f.reason || '', f.hours || '', f.stype || '', (f.los || []).join(' '), f.enrolled || '', f.present || '', f.eventName || f.visitKind || '', f.place || '', f.remarks || '']); });
+  items.forEach(function (f) { rows.push([f.id, f.type === 'session' ? 'Session' : f.type === 'checkin' ? 'Check-in' : f.atype, f.status, f.sync, f.date, f.cls, f.sec, f.jrName, f.type === 'session' ? (f.held ? 'Yes' : 'No') : '', f.reason || '', f.hours || '', f.stype || '', (f.los || []).join(' '), f.enrolled || '', f.present || '', f.eventName || '', f.place || f.person || '', f.remarks || '']); });
   downloadFile('KP_forms_' + today() + '.csv', toCSV(rows), 'text/csv');
 }
 
@@ -176,7 +184,8 @@ function viewForm(id) {
     }
   } else {
     if (f.eventName) r(L('गतिविधि', 'Event'), esc(f.eventName));
-    if (f.visitKind) r(L('विज़िट', 'Visit'), esc(f.visitKind) + (f.visitNo ? ' #' + f.visitNo : ''));
+    if (f.atype === 'visit' && f.visitNo) r(L('विज़िट क्रमांक', 'Visit no.'), '#' + f.visitNo + ' / 3');
+    if (f.serverDup) r(L('सर्वर चेतावनी', 'Server warning'), '<span style="color:var(--red)">' + L('इसी सेक्शन-तारीख की एक और एंट्री सर्वर पर है: ', 'Another entry for the same section and date exists: ') + esc(f.serverDup) + '</span>');
     r(L('स्थान / संस्था', 'Place / organisation'), esc(f.place)); r(L('वक्ता', 'Resource person'), esc(f.person ? f.person + ' – ' + (f.designation || '') : ''));
     r(L('विषय', 'Topic'), esc(f.topic)); r(L('घंटे', 'Hours'), f.hours || ''); r(L('कुल दिवस', 'Total days'), f.days || '');
     r(L('उपस्थित / कुल', 'Present / total'), f.present + ' / ' + f.enrolled);
@@ -201,8 +210,8 @@ function viewForm(id) {
 /* ================= MASTERS ================= */
 var _mTab = 'school';
 function viewMasters() {
-  var tabs = [['school', 'विद्यालय व प्रोफ़ाइल|School & profile'], ['sections', 'सेक्शन|Sections'], ['students', 'छात्र|Students'], ['equipment', 'उपकरण|Equipment'], ['curriculum', 'पाठ्यक्रम|Curriculum'], ['roles', 'जॉब रोल|Job roles']];
-  var secs = S.sections.filter(function (s) { return s.active !== false; }), body = '';
+  var tabs = [['school', 'विद्यालय व प्रोफ़ाइल|School & profile'], ['sections', 'सेक्शन|Sections'], ['students', 'छात्र|Students'], ['equipment', 'उपकरण|Equipment'], ['orgs', 'संस्थाएँ|Organisations'], ['experts', 'अतिथि वक्ता|Resource persons'], ['curriculum', 'पाठ्यक्रम|Curriculum'], ['roles', 'जॉब रोल|Job roles']];
+  var secs = mySections(), body = '';
   if (_mTab === 'school') {
     var p = S.profile || {};
     body = '<table class="tbl">' + [[L('VT का नाम', 'VT name'), p.name], [L('यूज़र आईडी', 'User ID'), S.user.uid], [L('मोबाइल', 'Mobile'), p.mobile], ['VTP', p.vtp], [L('कार्यभार ग्रहण', 'Joining'), fmtDate(p.joining)], [L('विद्यालय', 'School'), p.school], ['UDISE', p.udise], [L('ज़िला', 'District'), p.district], [L('ब्लॉक', 'Block'), p.block || '—']].map(function (r) { return '<tr><th>' + esc(r[0]) + '</th><td>' + esc(r[1] || '') + '</td></tr>'; }).join('') + '</table>' + editBtn(1);
@@ -217,6 +226,15 @@ function viewMasters() {
       }).join('') + '<div class="btns"><button class="btn ghost" id="mStuCsv">⇩ Excel (CSV)</button></div>' + editBtn(3);
   } else if (_mTab === 'equipment') {
     body = rolesInUse().map(function (code) { return '<h3>' + esc((role(code) || {}).name || code) + '</h3>' + equipmentFor(code).map(function (e) { var st = EQ_STATUS.filter(function (s) { return s[0] === e.status; })[0]; return '<div class="row small lo-row"><span class="grow">' + esc(e.item) + '</span><span class="badge ' + (e.status === 'available' ? 'synced' : e.status ? 'void' : 'draft') + '">' + (st ? LL(st[1]) : '—') + '</span></div>'; }).join(''); }).join('') + editBtn(4);
+  } else if (_mTab === 'orgs') {
+    var ol = districtOrgs().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    body = '<p class="small muted">' + L('ज़िला ', 'District ') + esc(S.profile.district) + L(' की साझा सूची – सिर्फ़ जोड़ने वाले VT बदल सकते हैं।', ' – shared list; only the VT who added an entry can edit it.') + '</p>' +
+      (ol.length ? ol.map(function (o) { return '<div class="lo-row"><div class="row between"><b>' + esc(o.name) + '</b>' + (o.createdBy === S.user.uid ? '<button class="btn ghost sm" data-eorg="' + o.id + '">✎</button>' : '') + '</div><div class="small muted">' + esc(o.owner) + ' · ' + esc(o.contact) + (o.email ? ' · ' + esc(o.email) : '') + '<br>' + esc((o.sectors || []).join(', ')) + ' · ' + esc((o.offers || []).map(function (v) { var x = OFFERS.filter(function (q) { return q[0] === v; })[0]; return x ? LL(x[1]) : v; }).join(', ')) + '</div></div>'; }).join('') : '<div class="alert">' + L('अभी कोई संस्था नहीं', 'No organisations yet') + '</div>') +
+      '<div class="btns"><button class="btn teal" id="mAddOrg">+ ' + L('संस्था जोड़ें', 'Add organisation') + '</button></div>';
+  } else if (_mTab === 'experts') {
+    var el = districtExperts().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    body = (el.length ? el.map(function (x) { return '<div class="lo-row"><div class="row between"><b>' + esc(x.name) + '</b>' + (x.createdBy === S.user.uid ? '<button class="btn ghost sm" data-eexp="' + x.id + '">✎</button>' : '') + '</div><div class="small muted">' + esc(x.designation) + (x.orgName ? ', ' + esc(x.orgName) : ' · ' + L('स्वतंत्र विशेषज्ञ', 'Independent expert')) + ' · ' + esc(x.expertise) + ' · ' + esc(x.contact) + '</div></div>'; }).join('') : '<div class="alert">' + L('अभी कोई वक्ता नहीं', 'No resource persons yet') + '</div>') +
+      '<div class="btns"><button class="btn teal" id="mAddExp">+ ' + L('वक्ता जोड़ें', 'Add resource person') + '</button></div>';
   } else if (_mTab === 'curriculum') {
     var cs = window._mSec && findSec(window._mSec) ? findSec(window._mSec) : secs[0];
     body = '<select id="mSecSel">' + secs.map(function (s) { return opt(s.id, secLabel(s), cs && cs.id); }).join('') + '</select>';
@@ -237,6 +255,10 @@ function viewMasters() {
   render('<h1>' + L('मास्टर्स', 'Masters') + '</h1><div class="tabs">' + tabs.map(function (t) { return '<button class="chip' + (_mTab === t[0] ? ' on' : '') + '" data-mt="' + t[0] + '">' + LL(t[1]) + '</button>'; }).join('') + '</div><div class="card">' + body + '</div>');
   $$('[data-mt]').forEach(function (b) { b.onclick = function () { _mTab = b.dataset.mt; viewMasters(); }; });
   $$('[data-edit-step]').forEach(function (b) { b.onclick = function () { if (needOnline()) route('#setup/' + b.dataset.editStep); }; });
+  var ao = $('#mAddOrg'); if (ao) ao.onclick = function () { orgModal(null, viewMasters); };
+  var ae = $('#mAddExp'); if (ae) ae.onclick = function () { expertModal(null, viewMasters); };
+  $$('[data-eorg]').forEach(function (b) { b.onclick = function () { orgModal(S.orgs.filter(function (o) { return o.id === b.dataset.eorg; })[0], viewMasters); }; });
+  $$('[data-eexp]').forEach(function (b) { b.onclick = function () { expertModal(S.experts.filter(function (o) { return o.id === b.dataset.eexp; })[0], viewMasters); }; });
   var mq = $('#mQ'); if (mq) mq.oninput = function () { window._mQ = this.value; clearTimeout(mq._t); mq._t = setTimeout(function () { viewMasters(); var n = $('#mQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
   var ms = $('#mSecSel'); if (ms) ms.onchange = function () { window._mSec = this.value; viewMasters(); };
   var mc = $('#mStuCsv'); if (mc) mc.onclick = function () {
@@ -255,6 +277,7 @@ function viewSettings() {
     (S.user.demo ? '<div class="alert">' + L('डेमो मोड – डेटा सर्वर पर नहीं जा रहा', 'Demo mode – data is not sent to server') + '</div>' : '<button class="btn ghost block" id="setPw">🔑 ' + L('पासवर्ड बदलें', 'Change password') + '</button>') + '</div>' +
     '<div class="card"><h2>' + L('भाषा व रूप', 'Language & look') + '</h2><label>' + L('भाषा', 'Language') + '</label><div class="seg" id="setLang"><button data-v="hi" class="' + (LANG === 'hi' ? 'on' : '') + '">हिंदी</button><button data-v="en" class="' + (LANG === 'en' ? 'on' : '') + '">English</button></div>' +
     '<label>' + L('थीम', 'Theme') + '</label><div class="seg" id="setTheme"><button data-v="light" class="' + (theme === 'light' ? 'on' : '') + '">☀ ' + L('लाइट', 'Light') + '</button><button data-v="dark" class="' + (theme === 'dark' ? 'on' : '') + '">☾ ' + L('डार्क', 'Dark') + '</button></div>' +
+    '<label>' + L('ऐप PIN लॉक', 'App PIN lock') + '</label><button class="btn ghost block" id="setPin">🔒 ' + (pinEnabled() ? L('PIN चालू है – बदलें / हटाएँ', 'PIN is on – change / remove') : L('4 अंकों का PIN लगाएँ', 'Set a 4-digit PIN')) + '</button>' +
     '<label>' + L('अनुस्मारक सूचना (हर ' + CFG.REMINDER_HOURS + ' घंटे)', 'Reminder notifications (every ' + CFG.REMINDER_HOURS + ' h)') + '</label><button class="btn ghost block" id="setNotif">🔔 ' + (('Notification' in window) && Notification.permission === 'granted' ? L('चालू है ✓', 'On ✓') : L('चालू करें', 'Turn on')) + '</button></div>' +
     '<div class="card"><h2>' + L('डेटा सिंक', 'Data sync') + '</h2><p class="small">' + L('बाकी रिकॉर्ड: ', 'Pending records: ') + '<b>' + S.outbox.length + '</b> · ' + L('अंतिम sync: ', 'Last sync: ') + fmtDT(S.lastSync) + '</p>' +
     (S.outbox.length && S.outbox[0].lastError ? '<p class="tiny muted">' + L('अंतिम त्रुटि: ', 'Last error: ') + esc(S.outbox[0].lastError) + '</p>' : '') +
@@ -270,6 +293,7 @@ function viewSettings() {
     '<button class="btn red block" id="setOut">⎋ ' + L('लॉगआउट', 'Log out') + '</button>');
   $$('#setLang button').forEach(function (b) { b.onclick = function () { setLang(b.dataset.v); viewSettings(); }; });
   $$('#setTheme button').forEach(function (b) { b.onclick = function () { setTheme(b.dataset.v); viewSettings(); }; });
+  $('#setPin').onclick = pinModal;
   $('#setNotif').onclick = function () { if (!('Notification' in window)) return toast(L('यह फ़ोन सूचना सपोर्ट नहीं करता', 'Notifications not supported')); Notification.requestPermission().then(function () { viewSettings(); }); };
   $('#setSync').onclick = function () { syncNow(true).then(function () { if (location.hash === '#settings') viewSettings(); }); };
   $('#setOut').onclick = logout;
@@ -295,3 +319,36 @@ function changePasswordModal() {
     };
   });
 }
+
+function pinModal() {
+  modal('<h2>' + L('ऐप PIN', 'App PIN') + '</h2><p class="small">' + L('ऐप खोलने पर या 5 मिनट बाद लौटने पर PIN पूछा जाएगा। फ़ोन साझा हो तो छात्र डेटा सुरक्षित रहता है।', 'PIN is asked when the app opens or after 5 minutes away. Keeps student data safe on shared phones.') + '</p>' +
+    '<label>' + L('नया PIN (4 अंक)', 'New PIN (4 digits)') + '</label><input id="p1" type="password" inputmode="numeric" maxlength="4"><label>' + L('PIN दोबारा', 'Repeat PIN') + '</label><input id="p2" type="password" inputmode="numeric" maxlength="4">' +
+    '<div class="btns">' + (pinEnabled() ? '<button class="btn red" id="pOff">' + L('PIN हटाएँ', 'Remove PIN') + '</button>' : '<button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button>') + '<button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    var no = $('#mNo', b); if (no) no.onclick = closeModal;
+    var off = $('#pOff', b); if (off) off.onclick = function () { S.user.pinHash = null; kvSet('user', S.user).then(function () { closeModal(); toast(L('PIN हटाया गया', 'PIN removed')); viewSettings(); }); };
+    $('#mOk', b).onclick = function () {
+      var a = $('#p1', b).value, c = $('#p2', b).value;
+      if (!/^\d{4}$/.test(a)) return toast(L('PIN 4 अंकों का हो', 'PIN must be 4 digits'));
+      if (a !== c) return toast(L('दोनों PIN मेल नहीं खाते', 'PINs do not match'));
+      pinHash(a).then(function (h) { S.user.pinHash = h; return kvSet('user', S.user); }).then(function () { closeModal(); toast(L('PIN लगाया गया ✓', 'PIN set ✓')); viewSettings(); });
+    };
+  });
+}
+
+/* section summary sent to the server so the management dashboard can compare its own numbers with the app */
+var _sumTimer = null;
+window.queueSummary = function () {
+  clearTimeout(_sumTimer);
+  _sumTimer = setTimeout(function () {
+    if (!S.user || S.user.demo || !isSetupDone()) return;
+    var rows = mySections().map(sectionStats).filter(Boolean).map(function (x) {
+      return { secId: x.sec.id, udise: x.sec.udise, jrName: x.sec.jrName, cls: x.sec.cls, sec: x.sec.sec, at: new Date().toISOString(), appVersion: CFG.APP_VERSION,
+        cov: x.cov, covA: x.covA, covB: x.covB, thA: r1(x.thA), thP: r1(x.thP), prA: r1(x.prA), prP: r1(x.prP), hours: r1(x.hours), expected: x.expected, pace: x.pace, status: x.status.key,
+        held: x.held, sessions: x.sessions, voids: x.voids, pending: x.pendingSync, att: x.att, exp: x.expAvg, remedial: x.remedial,
+        loV: x.counts.verified, loC: x.counts.claimed, loS: x.counts.started, loN: x.counts.not };
+    });
+    if (!rows.length) return;
+    S.outbox.filter(function (o) { return o.kind === 'master' && o.mkind === 'summary'; }).forEach(function (o) { S.outbox = S.outbox.filter(function (x) { return x !== o; }); DB.del('outbox', o.id); });
+    saveMasters('summary', rows);
+  }, 60000);
+};

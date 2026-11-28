@@ -28,7 +28,7 @@ function pct(a, b) { return b > 0 ? Math.round(a / b * 1000) / 10 : 0; }
 
 /* ---------- IndexedDB (tiny wrapper) ---------- */
 var DB = (function () {
-  var NAME = 'kaushal_pragati', VER = 1, STORES = ['kv', 'sections', 'students', 'equipment', 'checkins', 'forms', 'outbox', 'cur'], db;
+  var NAME = 'kaushal_pragati', VER = 2, STORES = ['kv', 'sections', 'students', 'equipment', 'checkins', 'forms', 'outbox', 'cur', 'orgs', 'experts'], db;
   function open() {
     return new Promise(function (res, rej) {
       var r = indexedDB.open(NAME, VER);
@@ -52,20 +52,22 @@ var DB = (function () {
     putMany: function (st, arr) { return tx(st, 'readwrite', function (s) { arr.forEach(function (o) { s.put(o); }); }); },
     del: function (st, id) { return tx(st, 'readwrite', function (s) { s.delete(id); }); },
     clear: function (st) { return tx(st, 'readwrite', function (s) { s.clear(); }); },
+    clearData: function () { return Promise.all(STORES.filter(function (x) { return x !== 'kv' && x !== 'cur'; }).map(function (s) { return tx(s, 'readwrite', function (o) { o.clear(); }); })); },
     clearAll: function () { return Promise.all(STORES.map(function (s) { return tx(s, 'readwrite', function (o) { o.clear(); }); })); },
     STORES: STORES
   };
 })();
 
 /* ---------- app state ---------- */
-var S = { user: null, profile: null, sections: [], students: [], equipment: [], checkins: [], forms: [], outbox: [], cur: {}, schools: null, jobroles: [], vtps: [], syncing: false, lastSync: null, authError: false };
+var S = { user: null, profile: null, sections: [], students: [], equipment: [], checkins: [], forms: [], outbox: [], orgs: [], experts: [], cur: {}, schools: null, jobroles: [], vtps: [], syncing: false, lastSync: null, authError: false };
 
 function kvGet(k) { return DB.get('kv', k).then(function (r) { return r ? r.v : null; }); }
 function kvSet(k, v) { return DB.put('kv', { id: k, v: v }); }
 
 function loadState() {
-  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('students'), DB.all('equipment'), DB.all('checkins'), DB.all('forms'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync')])
+  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('students'), DB.all('equipment'), DB.all('checkins'), DB.all('forms'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync'), DB.all('orgs'), DB.all('experts')])
     .then(function (r) {
+      S.orgs = r[10]; S.experts = r[11];
       S.user = r[0]; S.profile = r[1]; S.sections = r[2]; S.students = r[3]; S.equipment = r[4]; S.checkins = r[5]; S.forms = r[6];
       S.outbox = r[7].sort(function (a, b) { return a.seq - b.seq; }); S.cur = {}; r[8].forEach(function (c) { S.cur[c.id] = c; }); S.lastSync = r[9];
     });
@@ -76,12 +78,18 @@ function loadStatic() {
   return Promise.all([getJSON('data/jobroles.json'), getJSON('data/vtps.json')]).then(function (r) { S.jobroles = r[0]; S.vtps = r[1]; });
 }
 function loadSchools() { if (S.schools) return Promise.resolve(S.schools); return getJSON('data/schools.json').then(function (s) { S.schools = s; return s; }); }
+/* ownership: data belongs to the school; each section has a current VT */
+function ownerOf(x) { return x ? (x.vt || String(x.id || '').split('-')[0]) : ''; }
+function isMine(x) { return S.user && ownerOf(x).toLowerCase() === S.user.uid.toLowerCase(); }
+function mySections() { return S.sections.filter(function (s) { return s.active !== false && isMine(s); }); }
+function otherSections() { return S.sections.filter(function (s) { return s.active !== false && !isMine(s); }); }
+function myForms() { return S.forms.filter(isMine); }
 function role(code) { return S.jobroles.filter(function (j) { return j.code === code; })[0]; }
 function ensureCurriculum(code) {
   if (S.cur[code]) return Promise.resolve(S.cur[code]);
   return getJSON('data/cur/' + code + '.json').then(function (c) { c.id = code; S.cur[code] = c; return DB.put('cur', c).then(function () { return c; }); });
 }
-function ensureAllCurricula() { var codes = {}; S.sections.forEach(function (s) { codes[s.jr] = 1; }); return Promise.all(Object.keys(codes).map(ensureCurriculum)); }
+function ensureAllCurricula() { var codes = {}; S.sections.filter(function (s) { return s.active !== false; }).forEach(function (s) { codes[s.jr] = 1; }); return Promise.all(Object.keys(codes).map(ensureCurriculum)); }
 
 /* ---------- network & API ---------- */
 function isOnline() { return navigator.onLine; }
@@ -94,7 +102,12 @@ function api(action, body, timeoutMs) {
   var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeoutMs || 45000);
   return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctrl ? ctrl.signal : undefined, redirect: 'follow' })
     .then(function (r) { return r.json(); })
-    .then(function (j) { clearTimeout(timer); if (j && j.error === 'auth') { S.authError = true; updateTopbar(); } return j; })
+    .then(function (j) {
+      clearTimeout(timer);
+      if (j && j.error === 'auth') { S.authError = true; updateTopbar(); }
+      if (j && j.epoch !== undefined && S.user && action !== 'login' && S.user.epoch !== undefined && String(j.epoch) !== String(S.user.epoch)) { dataReset(j.epoch); throw new Error('reset'); }
+      return j;
+    })
     .catch(function (e) { clearTimeout(timer); throw e; });
 }
 
@@ -106,28 +119,47 @@ function enqueue(item) {
 }
 function pendingCount() { return S.outbox.length; }
 
+var BATCH_MAX_ITEMS = 10, BATCH_MAX_BYTES = 1500000;
+function itemPayload(it) {
+  if (it.kind === 'master') return { kind: 'master', mkind: it.mkind, rows: it.rows };
+  var rec = it.ref ? findRecord(it.ref) : it.record;
+  return rec ? { kind: 'record', record: rec } : null;
+}
 function syncNow(manual) {
-  if (S.syncing || !isOnline() || !apiReady() || !S.user || S.authError) { if (manual && S.authError) toast(L('सत्र समाप्त – कृपया दोबारा लॉगिन करें', 'Session expired – please log in again')); else if (manual && !isOnline()) toast(L('इंटरनेट नहीं है', 'No internet')); return Promise.resolve(); }
+  if (S.syncing || !isOnline() || !apiReady() || !S.user || S.authError || S.user.demo) { if (manual && S.authError) toast(L('सत्र समाप्त – कृपया दोबारा लॉगिन करें', 'Session expired – please log in again')); else if (manual && !isOnline()) toast(L('इंटरनेट नहीं है', 'No internet')); return Promise.resolve(); }
   if (!S.outbox.length) { if (manual) toast(L('सब कुछ sync है ✓', 'Everything is synced ✓')); return Promise.resolve(); }
   S.syncing = true; updateTopbar();
-  var done = 0;
+  var done = 0, dataDone = 0, failedRound = 0;
   function next() {
-    if (!S.outbox.length || !isOnline()) return Promise.resolve();
-    var it = S.outbox[0], p;
-    if (it.kind === 'master') p = api('saveMaster', { kind: it.mkind, rows: it.rows });
-    else {
-      var rec = it.ref ? findRecord(it.ref) : it.record;
-      if (!rec) p = Promise.resolve({ ok: true, skip: true });
-      else p = api('sync', { record: rec });
+    if (!S.outbox.length || !isOnline() || failedRound) return Promise.resolve();
+    // build a batch: several records in one request (faster on weak networks)
+    var batch = [], items = [], bytes = 0;
+    for (var i = 0; i < S.outbox.length && batch.length < BATCH_MAX_ITEMS; i++) {
+      var it = S.outbox[i], pl = itemPayload(it);
+      var size = pl ? JSON.stringify(pl).length : 10;
+      if (batch.length && bytes + size > BATCH_MAX_BYTES) break;
+      batch.push(it); items.push(pl || { kind: 'skip' }); bytes += size;
     }
-    return p.then(function (res) {
-      if (res && res.ok) {
-        return afterSynced(it, res).then(function () { S.outbox.shift(); done++; return DB.del('outbox', it.id); }).then(next);
-      }
-      it.tries++; it.lastError = res && (res.error || res.message); DB.put('outbox', it);
-      if (res && res.error === 'auth') return; // stop; needs re-login
-      // move a failing item to the back after 3 tries so it doesn't block others
-      if (it.tries >= 3 && S.outbox.length > 1) { S.outbox.push(S.outbox.shift()); it.seq = Date.now(); DB.put('outbox', it); }
+    return api('batch', { items: items }, 90000).then(function (res) {
+      if (!res || !res.ok || !res.results) { failedRound = 1; batch.forEach(function (it) { it.tries++; it.lastError = res && (res.error || res.message); DB.put('outbox', it); }); return; }
+      var chain = Promise.resolve();
+      batch.forEach(function (it, k) {
+        var r = res.results[k] || {};
+        if (items[k].kind === 'skip') r = { ok: true };
+        chain = chain.then(function () {
+          if (r.ok) {
+            return afterSynced(it, r).then(function () {
+              S.outbox = S.outbox.filter(function (x) { return x.id !== it.id; }); done++;
+              if (!(it.kind === 'master' && it.mkind === 'summary')) dataDone++;
+              return DB.del('outbox', it.id);
+            });
+          }
+          it.tries++; it.lastError = r.error || r.message; it.seq = Date.now() + Math.random();
+          S.outbox = S.outbox.filter(function (x) { return x.id !== it.id; }).concat([it]); // failing item goes to the back
+          return DB.put('outbox', it);
+        });
+      });
+      return chain.then(function () { if (batch.every(function (it) { return it.tries >= 3 && S.outbox.indexOf(it) >= 0; })) failedRound = 1; }).then(next);
     });
   }
   return next().catch(function () { /* network error – retry later */ })
@@ -136,8 +168,17 @@ function syncNow(manual) {
       if (done) { S.lastSync = Date.now(); kvSet('lastSync', S.lastSync); }
       updateTopbar();
       if (manual) toast(S.outbox.length ? L('कुछ रिकॉर्ड बाकी हैं, बाद में फिर प्रयास होगा', 'Some records pending, will retry') : L('Sync पूर्ण ✓', 'Sync complete ✓'));
+      if (dataDone && window.queueSummary) window.queueSummary();
       if (done && window.onSynced) window.onSynced();
     });
+}
+
+/* admin cleared the server data (Demo reset) – clear this phone too, keep login */
+function dataReset(epoch) {
+  if (S._resetting) return; S._resetting = true;
+  DB.clearData().then(function () { S.user.epoch = String(epoch); return kvSet('user', S.user); }).then(function () { return kvSet('profile', null); })
+    .then(function () { return kvSet('stuSeq', 0); })
+    .then(function () { alert(L('सर्वर पर डेटा नए सिरे से शुरू किया गया है। ऐप दोबारा खुलेगा – कृपया सेटअप फिर से करें।', 'Server data was reset. The app will reload – please complete setup again.')); location.reload(); });
 }
 
 function findRecord(ref) {
@@ -146,9 +187,11 @@ function findRecord(ref) {
 }
 
 function afterSynced(it, res) {
+  if (it.kind === 'master' && it.mkind === 'students' && res.conflicts && res.conflicts.length && window.fixStudentConflicts) return window.fixStudentConflicts(res.conflicts);
   if (it.kind !== 'record' || !it.ref) return Promise.resolve();
   var rec = findRecord(it.ref); if (!rec) return Promise.resolve();
   rec.sync = 'synced'; rec.syncedAt = Date.now();
+  if (res.dupOf) rec.serverDup = res.dupOf;
   if (res.urls) { // free phone storage: replace image data with Drive link
     if (res.urls.photo && rec.photo && String(rec.photo).indexOf('data:') === 0) { rec.photoThumb = rec.photoThumb || null; rec.photo = res.urls.photo; }
     if (res.urls.selfie && rec.selfie && String(rec.selfie).indexOf('data:') === 0) rec.selfie = res.urls.selfie;
@@ -163,7 +206,7 @@ function saveForm(f) {
   return DB.put('forms', f);
 }
 function submitForm(f) {
-  f.status = 'submitted'; f.sync = 'pending'; f.submittedAt = Date.now();
+  f.vt = f.vt || S.user.uid; f.status = 'submitted'; f.sync = 'pending'; f.submittedAt = Date.now();
   return saveForm(f).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: f.id } }); });
 }
 function deleteDraft(id) {
@@ -266,4 +309,52 @@ var XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 function loadXLSX() {
   if (window.XLSX) return Promise.resolve(window.XLSX);
   return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = XLSX_URL; s.onload = function () { res(window.XLSX); }; s.onerror = rej; document.head.appendChild(s); });
+}
+
+/* ---------- validation helpers ---------- */
+function mobileError(m, required) {
+  m = String(m || '').trim();
+  if (!m) return required ? L('मोबाइल नंबर भरें', 'Enter mobile number') : '';
+  if (!/^\d+$/.test(m)) return L('मोबाइल नंबर में सिर्फ़ अंक हों', 'Mobile number must contain digits only');
+  if (!/^[6-9]/.test(m)) return L('मोबाइल नंबर 6, 7, 8 या 9 से शुरू होना चाहिए', 'Mobile number must start with 6, 7, 8 or 9');
+  if (m.length !== 10) return L('मोबाइल नंबर पूरे 10 अंकों का होना चाहिए (अभी ' + m.length + ')', 'Mobile number must have exactly 10 digits (now ' + m.length + ')');
+  return '';
+}
+/* age in completed years on 1 April of the current session */
+function ageOn1Apr(dob) {
+  if (!dob) return null;
+  var d = new Date(dob + 'T00:00:00'), t = new Date(), y = t.getMonth() < 3 ? t.getFullYear() - 1 : t.getFullYear();
+  var a = y - d.getFullYear(); if (d.getMonth() > 3 || (d.getMonth() === 3 && d.getDate() > 1)) a--;
+  return a;
+}
+function ageWarning(dob, cls) {
+  var a = ageOn1Apr(dob); if (a === null || !cls) return '';
+  var exp = Number(cls) + 5;
+  if (a < exp - 2) return L('उम्र ' + a + ' वर्ष – कक्षा ' + cls + ' के लिए कम है (सामान्य ' + exp + ' ±2)', 'Age ' + a + ' – low for class ' + cls + ' (usual ' + exp + ' ±2)');
+  if (a > exp + 2) return L('उम्र ' + a + ' वर्ष – कक्षा ' + cls + ' के लिए अधिक है (सामान्य ' + exp + ' ±2)', 'Age ' + a + ' – high for class ' + cls + ' (usual ' + exp + ' ±2)');
+  return '';
+}
+
+/* ---------- PIN lock (optional) ---------- */
+var PIN_IDLE_MS = 5 * 60000;
+function pinHash(pin) { return sha256((S.user ? S.user.uid.toLowerCase() : '') + ':pin:' + pin); }
+function pinEnabled() { return !!(S.user && S.user.pinHash); }
+function showPinLock(onOk) {
+  var box = document.createElement('div'); box.id = 'pinLock';
+  box.style.cssText = 'position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px';
+  box.innerHTML = '<div class="card" style="max-width:340px;width:100%;text-align:center"><div class="logo-mark">🔒</div><h2>' + L('PIN डालें', 'Enter PIN') + '</h2>' +
+    '<input id="pinIn" type="password" inputmode="numeric" maxlength="4" style="text-align:center;font-size:1.6rem;letter-spacing:.6em">' +
+    '<button class="btn block" id="pinGo" style="margin-top:12px">' + L('खोलें', 'Unlock') + '</button>' +
+    '<button class="btn ghost sm" id="pinForgot" style="margin-top:10px">' + L('PIN भूल गए? पासवर्ड से लॉगिन', 'Forgot PIN? Log in with password') + '</button></div>';
+  document.body.appendChild(box);
+  var tries = 0, inp = box.querySelector('#pinIn'); setTimeout(function () { inp.focus(); }, 100);
+  function go() {
+    pinHash(inp.value).then(function (h) {
+      if (h === S.user.pinHash) { box.remove(); S.lastActive = Date.now(); if (onOk) onOk(); return; }
+      tries++; inp.value = ''; toast(L('गलत PIN', 'Wrong PIN') + ' (' + tries + '/5)');
+      if (tries >= 5) { box.remove(); S.user.pinHash = null; kvSet('user', S.user).then(function () { kvSet('session', false); location.hash = ''; location.reload(); }); }
+    });
+  }
+  box.querySelector('#pinGo').onclick = go; inp.onkeydown = function (e) { if (e.key === 'Enter') go(); };
+  box.querySelector('#pinForgot').onclick = function () { S.user.pinHash = null; kvSet('user', S.user).then(function () { return kvSet('session', false); }).then(function () { box.remove(); location.hash = ''; location.reload(); }); };
 }

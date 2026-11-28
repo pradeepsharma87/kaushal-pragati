@@ -39,13 +39,17 @@ function start() {
   window.addEventListener('hashchange', handleRoute);
   window.onSynced = function () { var t = (location.hash || '').slice(1).split('/')[0]; if (['dashboard', 'forms', 'view', ''].indexOf(t) >= 0) handleRoute(); };
   setInterval(function () { syncNow(); }, 180000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { syncNow(); maybeNotify(); } });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { S.hiddenAt = Date.now(); return; }
+    if (LOGGED_IN && pinEnabled() && S.hiddenAt && Date.now() - S.hiddenAt > PIN_IDLE_MS && !$('#pinLock')) showPinLock();
+    syncNow(); maybeNotify();
+  });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   DB.open().then(loadState).then(loadStatic).then(function () { return kvGet('session'); }).then(function (sess) {
     LOGGED_IN = !!(sess && S.user);
     updateTopbar();
-    handleRoute();
-    if (LOGGED_IN) { ensureAllCurricula().catch(function () {}); syncNow(); maybeNotify(); }
+    if (LOGGED_IN && pinEnabled()) { render('<div class="splash">🔒</div>'); showPinLock(handleRoute); } else handleRoute();
+    if (LOGGED_IN) { ensureAllCurricula().catch(function () {}); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); }
   }).catch(function (e) {
     render('<div class="alert err">' + L('ऐप शुरू नहीं हो सका: ', 'App could not start: ') + esc(e && e.message) + '<br>' + L('पहली बार ऐप खोलने के लिए इंटरनेट आवश्यक है।', 'Internet is needed to open the app the first time.') + '</div>');
   });

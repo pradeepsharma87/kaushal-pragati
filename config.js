@@ -1,10 +1,10 @@
 // Kaushal Pragati – configuration
 // Paste the Apps Script Web App URL (ending in /exec) below after deployment.
 window.KP_CONFIG = {
-  API_URL: 'https://script.google.com/macros/s/AKfycbwSC17goN4_0UjQyE6i1d8A0aT2jcnuyiTTbxxDYUONB4lDjP5jfx4ihMmbKPWFvW94/exec',
-  APP_VERSION: '1.0.0',
+  API_URL: 'https://script.google.com/macros/s/AKfycbydRcf0QWuiJ5DN0GSMt81lzvwPPqjQ5PD0qdmC48pFPZ4wtMbGy4pGqgElSycp8tBD/exec',
+  APP_VERSION: '1.1.0',
   OFFLINE_LOGIN_DAYS: 30,      // must come online at least once in these many days
   BACKDATE_DAYS: 2,            // daily session entry window (V1)
-  REMINDER_HOURS: 24,          // reminder when no entry / unsynced for this long
+  REMINDER_HOURS: 48,          // reminder when no entry / unsynced for this long
   LATE_HOUR: 18                // entries after 6 pm are marked late (W7)
 };

@@ -125,3 +125,4 @@ details summary{cursor:pointer;font-weight:700;padding:6px 0}
   .card,.kpi{box-shadow:none;border:1px solid #ccc;break-inside:avoid}
   main{max-width:none}
 }
+.grid2>div,.grid3>div{min-width:0}

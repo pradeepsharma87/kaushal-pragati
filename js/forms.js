@@ -1,8 +1,8 @@
 /* Kaushal Pragati – data entry: check-in, daily session, academic event, OJT, visit, guest lecture */
 'use strict';
 var NOT_HELD = [['Holiday', 'अवकाश|Holiday'], ['Exam', 'परीक्षा|Exam'], ['VT leave', 'VT अवकाश पर|VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर|VT on other duty'], ['No students', 'छात्र उपस्थित नहीं|No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं|Lab not available'], ['Other', 'अन्य|Other']];
-var ATYPES = { event: ['🧪', 'शैक्षणिक गतिविधि|Academic event', 'प्रायोगिक परीक्षा, लिखित परीक्षा, वाइवा, पोर्टफोलियो, CCE|Practical exam, written test, viva, portfolio, CCE'], ojt: ['🏭', 'OJT / इंटर्नशिप|OJT / Internship', 'ऑन-द-जॉब ट्रेनिंग|On-the-job training'], visit: ['🚌', 'फ़ील्ड / एक्सपोज़र विज़िट|Field / Exposure visit', 'उद्योग/कार्यस्थल भ्रमण|Industry/workplace visit'], guest: ['🎤', 'अतिथि व्याख्यान|Guest lecture', 'विशेषज्ञ द्वारा सत्र|Session by an expert'] };
-function secOptions(sel) { return S.sections.filter(function (s) { return s.active !== false; }).map(function (s) { return opt(s.id, secLabel(s), sel); }).join(''); }
+var ATYPES = { event: ['🧪', 'शैक्षणिक गतिविधि|Academic event', 'प्रायोगिक परीक्षा, लिखित परीक्षा, वाइवा, पोर्टफोलियो, CCE|Practical exam, written test, viva, portfolio, CCE'], ojt: ['🏭', 'OJT / इंटर्नशिप|OJT / Internship', 'ऑन-द-जॉब ट्रेनिंग|On-the-job training'], visit: ['🚌', 'फ़ील्ड / एक्सपोज़र विज़िट|Field / Exposure visit', 'उद्योग/कार्यस्थल भ्रमण (3 आवश्यक)|Industry/workplace visit (3 required)'], guest: ['🎤', 'अतिथि व्याख्यान|Guest lecture', 'विशेषज्ञ द्वारा सत्र|Session by an expert'] };
+function secOptions(sel) { return mySections().map(function (s) { return opt(s.id, secLabel(s), sel); }).join(''); }
 function minDate(days) { return addDays(today(), -(days === undefined ? CFG.BACKDATE_DAYS : days)); }
 
 /* ================= ➕ HUB ================= */
@@ -97,7 +97,12 @@ function bindPhoto(f) {
 }
 function formActions(f) {
   return '<div class="btns fab-row"><button class="btn ghost" id="fDraft">💾 ' + L('ड्राफ्ट सहेजें', 'Save draft') + '</button><button class="btn teal" id="fSubmit">✓ ' + L('सबमिट करें', 'Submit') + '</button></div>' +
-    '<p class="tiny muted center">' + L('सबमिट के बाद फॉर्म सिर्फ़ देखा जा सकेगा; गलती होने पर उसे Void करके नई एंट्री करें।', 'After submit the form is view-only; if wrong, void it and make a new entry.') + '</p>';
+    '<p class="tiny muted center">' + L('सबमिट के बाद फॉर्म सिर्फ़ देखा जा सकेगा; गलती होने पर उसे Void करके नई एंट्री करें।', 'After submit the form is view-only; if wrong, void it and make a new entry.') + '</p>' +
+    (S.forms.some(function (x) { return x.id === f.id && x.status === 'draft'; }) ? '<button class="btn red block sm" id="fDel" style="margin-top:6px">🗑 ' + L('ड्राफ्ट डिलीट करें', 'Delete draft') + '</button>' : '');
+}
+function bindDelete(f) {
+  var b = $('#fDel'); if (!b) return;
+  b.onclick = function () { confirmBox(L('ड्राफ्ट डिलीट करें?', 'Delete draft?'), '<p>' + L('यह ड्राफ्ट स्थायी रूप से हट जाएगा।', 'This draft will be removed permanently.') + '</p>', L('डिलीट करें', 'Delete'), 'red').then(function (ok) { if (ok) deleteDraft(f.id).then(function () { toast(L('ड्राफ्ट डिलीट हुआ', 'Draft deleted')); route('#forms'); }); }); };
 }
 function loadForm(id) { return S.forms.filter(function (x) { return x.id === id; })[0]; }
 function stampSec(f, sec) { f.udise = S.profile.udise; f.secId = sec.id; f.jr = sec.jr; f.jrName = sec.jrName; f.cls = sec.cls; f.sec = sec.sec; }
@@ -115,8 +120,8 @@ function viewSessionForm(id) {
   var f = id ? loadForm(id) : null;
   if (f && f.status !== 'draft') return route('#view/' + f.id);
   if (!f) {
-    var first = S.sections.filter(function (s) { return s.active !== false; })[0];
-    f = { id: newId('SES'), type: 'session', status: 'draft', date: today(), secId: first.id, held: true, periods: 1, mpp: first.mpp, stype: 'Theory', los: [], loStatus: {}, ticks: [], absent: [], equip: [], remarks: '' };
+    var first = mySections()[0];
+    f = { id: newId('SES'), vt: S.user.uid, type: 'session', status: 'draft', date: today(), secId: first.id, held: true, periods: 1, mpp: first.mpp, stype: 'Theory', los: [], loStatus: {}, ticks: [], absent: [], equip: [], remarks: '' };
   }
   f = JSON.parse(JSON.stringify(f));
   var pick = {}; // part/unit choices per LO slot
@@ -197,7 +202,7 @@ function viewSessionForm(id) {
   }
   function dropLo(i) { var old = f.los[i]; if (old) { delete f.loStatus[old]; f.ticks = f.ticks.filter(function (t) { return t.indexOf(old + '|') !== 0; }); } f.los.splice(i, 1); f.los = f.los.filter(Boolean); }
   function bindCommon() {
-    $('#fDraft').onclick = function () { collect(); stampSec(f, findSec(f.secId)); saveDraft(f); };
+    $('#fDraft').onclick = function () { collect(); stampSec(f, findSec(f.secId)); saveDraft(f); }; bindDelete(f);
     $('#fSubmit').onclick = function () { collect(); var sec = findSec(f.secId); stampSec(f, sec); validateSession(f, sec); };
   }
   draw();
@@ -251,12 +256,15 @@ function viewActivityForm(atype, id) {
   var f = id ? loadForm(id) : null;
   if (f && f.status !== 'draft') return route('#view/' + f.id);
   if (!f) {
-    var first = S.sections.filter(function (s) { return s.active !== false; })[0];
-    f = { id: newId(atype.toUpperCase()), type: 'activity', atype: atype, status: 'draft', date: today(), secId: first.id, absent: [], perStudent: {}, remarks: '' };
-    if (atype === 'visit') f.visitKind = 'Field visit';
+    var first = mySections()[0];
+    f = { id: newId(atype.toUpperCase()), vt: S.user.uid, type: 'activity', atype: atype, status: 'draft', date: today(), secId: first.id, absent: [], perStudent: {}, remarks: '' };
   }
   f = JSON.parse(JSON.stringify(f)); atype = f.atype;
   var meta = ATYPES[atype];
+  // masters are optional at setup – ask for them when the form needs them
+  var needOrg = atype === 'visit' || atype === 'ojt', needExp = atype === 'guest';
+  if (needOrg && !districtOrgs().length) return masterPrompt('org', function () { viewActivityForm(atype, id); });
+  if (needExp && !districtExperts().length) return masterPrompt('expert', function () { viewActivityForm(atype, id); });
 
   function draw() {
     var sec = findSec(f.secId), html = '<h1>' + meta[0] + ' ' + LL(meta[1]) + '</h1><div class="card">' +
@@ -268,21 +276,17 @@ function viewActivityForm(atype, id) {
       html += '<label>' + L('गतिविधि', 'Event') + ' <span class="req">*</span></label><select id="aEv"><option value="">—</option>' + evs.map(function (e) { var d = st ? st.events.filter(function (x) { return x.e.id === e.id; })[0] : null; return opt(e.id, e.part.split(' – ')[0] + ' · ' + e.name + (e.max ? ' (' + L('अधिकतम अंक ', 'max ') + e.max + ')' : '') + (d ? ' [' + d.done + '/' + d.req + ']' : ''), f.eventId); }).join('') + '</select>';
       if (ev) html += '<p class="tiny muted">' + L('प्रमाण: ', 'Evidence: ') + esc(ev.ev) + (ev.hrs ? ' · ' + L('निर्धारित ', 'planned ') + ev.hrs + ' h' : '') + '</p>';
     }
-    if (atype === 'visit') html += '<label>' + L('विज़िट का प्रकार', 'Visit type') + '</label><div class="seg" id="aKind">' + [['Field visit', 'फ़ील्ड विज़िट|Field visit'], ['Exposure visit', 'एक्सपोज़र विज़िट|Exposure visit']].map(function (k) { return '<button type="button" data-v="' + k[0] + '" class="' + (f.visitKind === k[0] ? 'on' : '') + '">' + LL(k[1]) + '</button>'; }).join('') + '</div>' +
-      '<p class="tiny muted">' + L('इस सेक्शन में अब तक: ', 'Done so far in this section: ') + activitiesOf(sec, 'visit').filter(function (a) { return a.visitKind === f.visitKind && a.id !== f.id; }).length + (f.visitKind === 'Field visit' ? ' / 3' : '') + '</p>';
+    if (needOrg) html += orgPicker(f, sec, atype === 'ojt' ? 'OJT' : 'Visit') + (atype === 'visit' ? '<p class="tiny muted">' + L('इस सेक्शन में अब तक विज़िट: ', 'Visits so far in this section: ') + activitiesOf(sec, 'visit').filter(function (a) { return a.id !== f.id; }).length + ' / 3</p>' : '');
+    if (needExp) html += expertPicker(f);
     if (atype === 'ojt') {
-      html += '<label>' + L('संस्था / स्थान का नाम', 'Organisation / place') + ' <span class="req">*</span></label><input id="aPlace" maxlength="120" value="' + esc(f.place || '') + '">' +
-        '<div class="grid2"><div><label>' + L('आरंभ तिथि', 'Start date') + ' <span class="req">*</span></label><input type="date" id="aDate" min="' + minDate(90) + '" max="' + today() + '" value="' + f.date + '"></div><div><label>' + L('समाप्ति तिथि', 'End date') + ' <span class="req">*</span></label><input type="date" id="aEnd" min="' + minDate(90) + '" max="' + today() + '" value="' + (f.endDate || today()) + '"></div></div>' +
+      html += '<div class="grid2"><div><label>' + L('आरंभ तिथि', 'Start date') + ' <span class="req">*</span></label><input type="date" id="aDate" min="' + minDate(90) + '" max="' + today() + '" value="' + f.date + '"></div><div><label>' + L('समाप्ति तिथि', 'End date') + ' <span class="req">*</span></label><input type="date" id="aEnd" min="' + minDate(90) + '" max="' + today() + '" value="' + (f.endDate || today()) + '"></div></div>' +
         '<label>' + L('कुल OJT दिवस', 'Total OJT days') + ' <span class="req">*</span></label><input type="number" id="aDays" min="1" max="60" inputmode="numeric" value="' + (f.days || '') + '">';
     } else {
       html += '<div class="grid2"><div><label>' + L('तारीख', 'Date') + ' <span class="req">*</span></label><input type="date" id="aDate" min="' + minDate() + '" max="' + today() + '" value="' + f.date + '"></div>' +
         '<div><label>' + L('अवधि (घंटे)', 'Duration (hours)') + ' <span class="req">*</span></label><input type="number" id="aHrs" min="0.5" max="8" step="0.5" inputmode="decimal" value="' + (f.hours || (ev && ev.hrs) || '') + '"></div></div>';
     }
-    if (atype === 'visit') html += '<label>' + L('स्थान / संस्था', 'Place / organisation') + ' <span class="req">*</span></label><input id="aPlace" maxlength="120" value="' + esc(f.place || '') + '">';
     if (atype === 'guest') {
-      html += '<label>' + L('अतिथि वक्ता का नाम', 'Resource person name') + ' <span class="req">*</span></label><input id="aPerson" maxlength="80" value="' + esc(f.person || '') + '">' +
-        '<label>' + L('पद / संस्था', 'Designation / organisation') + ' <span class="req">*</span></label><input id="aDesig" maxlength="120" value="' + esc(f.designation || '') + '">' +
-        '<label>' + L('विषय', 'Topic') + ' <span class="req">*</span></label><input id="aTopic" maxlength="150" value="' + esc(f.topic || '') + '">' +
+      html += '<label>' + L('विषय', 'Topic') + ' <span class="req">*</span></label><input id="aTopic" maxlength="150" value="' + esc(f.topic || '') + '">' +
         '<label>' + L('संबंधित LO (वैकल्पिक)', 'Related LO (optional)') + '</label><select id="aLo"><option value="">—</option>' + losOf(sec).map(function (lo) { return opt(lo.id, lo.p + '-U' + lo.u + '-LO' + lo.n + ': ' + (LANG === 'hi' && lo.h ? lo.h : lo.s), f.loId); }).join('') + '</select>';
     }
     if (atype === 'event' && ev && /^Project title/.test(ev.ev)) html += '<label>' + L('प्रोजेक्ट का शीर्षक', 'Project title') + ' <span class="req">*</span></label><input id="aTopic" maxlength="150" value="' + esc(f.topic || '') + '">';
@@ -309,8 +313,10 @@ function viewActivityForm(atype, id) {
   function val(idq) { var el = $(idq); return el ? el.value.trim() : undefined; }
   function collect() {
     f.date = val('#aDate') || f.date; f.remarks = val('#aRem') || '';
-    ['place:#aPlace', 'person:#aPerson', 'designation:#aDesig', 'topic:#aTopic', 'loId:#aLo', 'endDate:#aEnd'].forEach(function (p) { var k = p.split(':'); var v = val(k[1]); if (v !== undefined) f[k[0]] = v; });
+    ['topic:#aTopic', 'loId:#aLo', 'endDate:#aEnd'].forEach(function (p) { var k = p.split(':'); var v = val(k[1]); if (v !== undefined) f[k[0]] = v; });
     if ($('#aHrs')) f.hours = num($('#aHrs').value);
+    var og = $('#aOrg'); if (og) { var o = S.orgs.filter(function (x) { return x.id === og.value; })[0]; f.orgId = o ? o.id : ''; f.place = o ? o.name : ''; }
+    var ex = $('#aExp'); if (ex) { var e2 = S.experts.filter(function (x) { return x.id === ex.value; })[0]; f.expertId = e2 ? e2.id : ''; f.person = e2 ? e2.name : ''; f.designation = e2 ? (e2.designation + (e2.orgName ? ', ' + e2.orgName : '')) : ''; }
     if ($('#aDays')) { f.days = num($('#aDays').value); }
     var ps = {};
     $$('[data-ps]').forEach(function (i) { if (i.type === 'checkbox') { if (i.checked) ps[i.dataset.ps] = 'Y'; } else if (i.value !== '') ps[i.dataset.ps] = num(i.value); });
@@ -320,12 +326,13 @@ function viewActivityForm(atype, id) {
   function bind(sec) {
     $('#aSec').onchange = function () { collect(); f.secId = this.value; f.absent = []; f.perStudent = {}; f.eventId = ''; draw(); };
     var e = $('#aEv'); if (e) e.onchange = function () { collect(); f.eventId = this.value; var ev = eventsOf(sec).filter(function (x) { return x.id === f.eventId; })[0]; f.eventName = ev ? ev.name : ''; f.hours = ev && ev.hrs || f.hours; f.perStudent = {}; draw(); };
-    $$('#aKind button').forEach(function (b) { b.onclick = function () { collect(); f.visitKind = b.dataset.v; draw(); }; });
+    var ao = $('#aOrgAdd'); if (ao) ao.onclick = function () { collect(); orgModal(null, function (o) { f.orgId = o.id; f.place = o.name; draw(); }); };
+    var ae = $('#aExpAdd'); if (ae) ae.onclick = function () { collect(); expertModal(null, function (x) { f.expertId = x.id; draw(); }); };
     var d = $('#aDate'); if (d && f.atype !== 'ojt') d.onchange = function () { collect(); draw(); };
     var fill = $('#aFill'); if (fill) fill.onclick = function () { var t = $('#aDays').value; if (!t) return toast(L('पहले कुल दिवस भरें', 'Enter total days first')); $$('[data-ps]').forEach(function (i) { i.value = t; }); };
     if ($('#attGrid')) bindAttendance(f, function () { var ab = {}; f.absent.forEach(function (id) { ab[id] = 1; }); $$('[data-psrow]').forEach(function (r) { r.style.opacity = ab[r.dataset.psrow] ? .35 : 1; }); });
     bindPhoto(f);
-    $('#fDraft').onclick = function () { collect(); stampSec(f, findSec(f.secId)); saveDraft(clean(f)); };
+    $('#fDraft').onclick = function () { collect(); stampSec(f, findSec(f.secId)); saveDraft(clean(f)); }; bindDelete(f);
     $('#fSubmit').onclick = function () { collect(); stampSec(f, findSec(f.secId)); validateActivity(f); };
   }
   draw();
@@ -338,8 +345,8 @@ function validateActivity(f) {
   if (f.atype !== 'ojt' && f.date < minDate()) e.push(L('तारीख आज या पिछले ' + CFG.BACKDATE_DAYS + ' दिनों की ही हो सकती है', 'Date must be today or within the last ' + CFG.BACKDATE_DAYS + ' days'));
   if (f.atype === 'event' && !f.eventId) e.push(L('गतिविधि चुनें', 'Select event'));
   if (f.atype === 'event' && ev && /^Project title/.test(ev.ev) && !f.topic) e.push(L('प्रोजेक्ट शीर्षक भरें', 'Enter project title'));
-  if ((f.atype === 'visit' || f.atype === 'ojt') && !f.place) e.push(L('स्थान / संस्था भरें', 'Enter place / organisation'));
-  if (f.atype === 'guest') { if (!f.person) e.push(L('वक्ता का नाम भरें', 'Enter resource person')); if (!f.designation) e.push(L('पद / संस्था भरें', 'Enter designation')); if (!f.topic) e.push(L('विषय भरें', 'Enter topic')); }
+  if ((f.atype === 'visit' || f.atype === 'ojt') && !f.orgId) e.push(L('संस्था चुनें (संस्था मास्टर से)', 'Select the organisation (from master)'));
+  if (f.atype === 'guest') { if (!f.expertId) e.push(L('अतिथि वक्ता चुनें (वक्ता मास्टर से)', 'Select the resource person (from master)')); if (!f.topic) e.push(L('विषय भरें', 'Enter topic')); }
   if (f.atype !== 'ojt' && !(f.hours > 0)) e.push(L('अवधि (घंटे) भरें', 'Enter duration'));
   if (f.atype === 'ojt') {
     if (!f.endDate || f.endDate < f.date) e.push(L('समाप्ति तिथि आरंभ के बाद हो', 'End date must be after start'));
@@ -355,6 +362,86 @@ function validateActivity(f) {
   }
   if (f._photoReq && !f.photo) e.push(L('फ़ोटो आवश्यक है', 'Photo is required'));
   if (e.length) return showErrors(e);
-  if (f.atype === 'visit') f.visitNo = activitiesOf(sec, 'visit').filter(function (a) { return a.visitKind === f.visitKind; }).length + 1;
+  if (f.atype === 'visit') f.visitNo = activitiesOf(sec, 'visit').length + 1;
   finishSubmit(clean(f), lateFlag(f) ? ['W7 late entry'] : []);
+}
+
+/* ================= ORGANISATION & EXPERT MASTERS (shared by district) ================= */
+var ORG_TYPES = [['Industry', 'उद्योग / फ़ैक्ट्री|Industry / factory'], ['Workshop', 'वर्कशॉप / सर्विस सेंटर|Workshop / service centre'], ['Retail', 'दुकान / शोरूम / मॉल|Shop / showroom / mall'], ['Office', 'कार्यालय / IT कंपनी|Office / IT company'], ['Hospital', 'अस्पताल / क्लिनिक|Hospital / clinic'], ['Hotel', 'होटल / रेस्टोरेंट|Hotel / restaurant'], ['Farm', 'खेत / डेयरी / कृषि इकाई|Farm / dairy / agri unit'], ['Govt', 'सरकारी संस्थान|Government institution'], ['Training', 'ITI / प्रशिक्षण संस्थान|ITI / training institute'], ['Other', 'अन्य|Other']];
+var OFFERS = [['OJT', 'OJT / इंटर्नशिप|OJT / internship'], ['Visit', 'फ़ील्ड/एक्सपोज़र विज़िट|Field/exposure visit'], ['Guest', 'अतिथि व्याख्यान|Guest lecture']];
+function districtOrgs() { var d = S.profile && S.profile.district; return S.orgs.filter(function (o) { return o.district === d && o.active !== false; }); }
+function districtExperts() { var d = S.profile && S.profile.district; return S.experts.filter(function (o) { return o.district === d && o.active !== false; }); }
+function allSectors() { var x = {}; S.jobroles.forEach(function (j) { x[j.sector] = 1; }); return Object.keys(x).sort(); }
+function orgPicker(f, sec, offer) {
+  var list = districtOrgs().map(function (o) { var fit = (o.sectors || []).indexOf(sec.sector) >= 0 && (o.offers || []).indexOf(offer) >= 0; return { o: o, fit: fit }; })
+    .sort(function (a, b) { return (b.fit - a.fit) || a.o.name.localeCompare(b.o.name); });
+  return '<label>' + L('संस्था / उद्योग', 'Organisation / industry') + ' <span class="req">*</span></label><div class="row"><select id="aOrg" class="grow"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' +
+    list.map(function (x) { return opt(x.o.id, x.o.name + (x.fit ? '' : ' (' + L('अन्य सेक्टर/सुविधा', 'other sector/offer') + ')'), f.orgId); }).join('') + '</select><button type="button" class="btn ghost sm" id="aOrgAdd">+ ' + L('नई', 'New') + '</button></div>';
+}
+function expertPicker(f) {
+  return '<label>' + L('अतिथि वक्ता', 'Resource person') + ' <span class="req">*</span></label><div class="row"><select id="aExp" class="grow"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' +
+    districtExperts().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (x) { return opt(x.id, x.name + ' – ' + x.designation + (x.orgName ? ', ' + x.orgName : ' (' + L('स्वतंत्र', 'independent') + ')'), f.expertId); }).join('') + '</select><button type="button" class="btn ghost sm" id="aExpAdd">+ ' + L('नया', 'New') + '</button></div>';
+}
+function masterPrompt(kind, after) {
+  var isOrg = kind === 'org';
+  render('<h1>' + (isOrg ? L('संस्था मास्टर', 'Organisation master') : L('अतिथि वक्ता मास्टर', 'Resource person master')) + '</h1><div class="card"><div class="alert">' +
+    (isOrg ? L('आपके ज़िले में अभी कोई संस्था/उद्योग दर्ज नहीं है। OJT और विज़िट फॉर्म के लिए पहले संस्था जोड़ें।', 'No organisation is recorded in your district yet. Add one first for OJT and visit forms.') : L('आपके ज़िले में अभी कोई अतिथि वक्ता दर्ज नहीं है। पहले वक्ता जोड़ें।', 'No resource person is recorded in your district yet. Add one first.')) +
+    '</div><button class="btn teal block" id="mpAdd">+ ' + (isOrg ? L('संस्था जोड़ें', 'Add organisation') : L('वक्ता जोड़ें', 'Add resource person')) + '</button><a class="btn ghost block" style="margin-top:8px" href="#new">' + L('वापस', 'Back') + '</a></div>');
+  $('#mpAdd').onclick = function () { (isOrg ? orgModal : expertModal)(null, function () { after(); }); };
+}
+function chipsHtml(name, items, sel) { return '<div class="chips" data-chips="' + name + '">' + items.map(function (x) { var v = Array.isArray(x) ? x[0] : x, l = Array.isArray(x) ? LL(x[1]) : x; return '<button type="button" class="chip' + ((sel || []).indexOf(v) >= 0 ? ' on' : '') + '" data-v="' + esc(v) + '">' + esc(l) + '</button>'; }).join('') + '</div>'; }
+function bindChips(b) { $$('[data-chips] .chip', b).forEach(function (c) { c.onclick = function () { c.classList.toggle('on'); }; }); }
+function chipVals(b, name) { return $$('[data-chips="' + name + '"] .chip.on', b).map(function (c) { return c.dataset.v; }); }
+function orgModal(o, onSaved) {
+  if (!needOnline()) return;
+  if (o && o.createdBy && o.createdBy !== S.user.uid) return toast(L('यह संस्था किसी अन्य VT ने जोड़ी है – सिर्फ़ वही बदल सकते हैं', 'Added by another VT – only they can edit it'));
+  var mySec = mySections()[0];
+  o = o || { sectors: mySec ? [mySec.sector] : [], offers: [] };
+  modal('<h2>' + (o.id ? L('संस्था बदलें', 'Edit organisation') : L('नई संस्था / उद्योग', 'New organisation / industry')) + '</h2><p class="tiny muted">' + L('ज़िला: ', 'District: ') + esc(S.profile.district) + ' · ' + L('यह सूची ज़िले के सभी VT को दिखेगी', 'visible to all VTs of the district') + '</p>' +
+    '<label>' + L('संस्था का नाम', 'Organisation name') + ' <span class="req">*</span></label><input id="oName" maxlength="120" value="' + esc(o.name || '') + '">' +
+    '<label>' + L('मालिक / संपर्क व्यक्ति', 'Owner / contact person') + ' <span class="req">*</span></label><input id="oOwner" maxlength="80" value="' + esc(o.owner || '') + '">' +
+    '<div class="grid2"><div><label>' + L('संपर्क नंबर', 'Contact no.') + ' <span class="req">*</span></label><input id="oMob" inputmode="numeric" maxlength="10" value="' + esc(o.contact || '') + '"></div><div><label>' + L('ईमेल (वैकल्पिक)', 'Email (optional)') + '</label><input id="oMail" type="email" maxlength="80" value="' + esc(o.email || '') + '"></div></div>' +
+    '<label>' + L('संस्था का प्रकार', 'Type') + ' <span class="req">*</span></label><select id="oType"><option value="">—</option>' + ORG_TYPES.map(function (t) { return opt(t[0], LL(t[1]), o.otype); }).join('') + '</select>' +
+    '<label>' + L('किन सेक्टर से संबंधित', 'Related sectors') + ' <span class="req">*</span></label>' + chipsHtml('sec', allSectors(), o.sectors) +
+    '<label>' + L('क्या-क्या करवा सकती है', 'Can offer') + ' <span class="req">*</span></label>' + chipsHtml('off', OFFERS, o.offers) +
+    '<label>' + L('पता (वैकल्पिक)', 'Address (optional)') + '</label><input id="oAddr" maxlength="150" value="' + esc(o.address || '') + '">' +
+    '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    bindChips(b); $('#mNo', b).onclick = closeModal;
+    $('#mOk', b).onclick = function () {
+      var d = { name: $('#oName', b).value.trim(), owner: $('#oOwner', b).value.trim(), contact: $('#oMob', b).value.trim(), email: $('#oMail', b).value.trim(), otype: $('#oType', b).value, sectors: chipVals(b, 'sec'), offers: chipVals(b, 'off'), address: $('#oAddr', b).value.trim() };
+      if (!d.name || !d.owner || !d.otype) return toast(L('नाम, संपर्क व्यक्ति और प्रकार भरें', 'Fill name, contact person and type'));
+      var me = mobileError(d.contact, true); if (me) return toast(me);
+      if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return toast(L('ईमेल सही नहीं है', 'Invalid email'));
+      if (!d.sectors.length || !d.offers.length) return toast(L('कम से कम एक सेक्टर और एक सुविधा चुनें', 'Pick at least one sector and one offer'));
+      var dup = districtOrgs().filter(function (x) { return x.id !== o.id && x.name.trim().toLowerCase() === d.name.toLowerCase(); })[0];
+      if (dup) return toast(L('इस नाम की संस्था पहले से है', 'An organisation with this name exists'));
+      var rec = Object.assign({}, o, d, { id: o.id || ('ORG-' + S.user.uid + '-' + uid36()), district: S.profile.district, createdBy: o.createdBy || S.user.uid, updated: Date.now() });
+      S.orgs = S.orgs.filter(function (x) { return x.id !== rec.id; }).concat([rec]);
+      DB.put('orgs', rec).then(function () { return saveMasters('org', [rec]); }).then(function () { closeModal(); toast(L('संस्था सहेजी ✓', 'Organisation saved ✓')); if (onSaved) onSaved(rec); });
+    };
+  });
+}
+function expertModal(x, onSaved) {
+  if (!needOnline()) return;
+  if (x && x.createdBy && x.createdBy !== S.user.uid) return toast(L('यह वक्ता किसी अन्य VT ने जोड़ा है – सिर्फ़ वही बदल सकते हैं', 'Added by another VT – only they can edit'));
+  x = x || {};
+  modal('<h2>' + (x.id ? L('वक्ता बदलें', 'Edit resource person') : L('नया अतिथि वक्ता', 'New resource person')) + '</h2>' +
+    '<label>' + L('नाम', 'Name') + ' <span class="req">*</span></label><input id="xName" maxlength="80" value="' + esc(x.name || '') + '">' +
+    '<label>' + L('पद', 'Designation') + ' <span class="req">*</span></label><input id="xDes" maxlength="80" value="' + esc(x.designation || '') + '">' +
+    '<div class="grid2"><div><label>' + L('संपर्क नंबर', 'Contact no.') + ' <span class="req">*</span></label><input id="xMob" inputmode="numeric" maxlength="10" value="' + esc(x.contact || '') + '"></div><div><label>' + L('ईमेल (वैकल्पिक)', 'Email (optional)') + '</label><input id="xMail" type="email" maxlength="80" value="' + esc(x.email || '') + '"></div></div>' +
+    '<label>' + L('संस्था से जुड़ाव', 'Organisation link') + '</label><select id="xOrg"><option value="">' + L('स्वतंत्र विशेषज्ञ / फ़ील्ड एक्सपर्ट (किसी संस्था से नहीं)', 'Independent / field expert (no organisation)') + '</option>' + districtOrgs().map(function (o) { return opt(o.id, o.name, x.orgId); }).join('') + '</select>' +
+    '<label>' + L('विशेषज्ञता का सेक्टर', 'Expertise sector') + ' <span class="req">*</span></label><select id="xSec"><option value="">—</option>' + allSectors().map(function (s2) { return opt(s2, s2, x.expertise); }).join('') + '</select>' +
+    '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    $('#mNo', b).onclick = closeModal;
+    $('#mOk', b).onclick = function () {
+      var oid = $('#xOrg', b).value, org = S.orgs.filter(function (o) { return o.id === oid; })[0];
+      var d = { name: $('#xName', b).value.trim(), designation: $('#xDes', b).value.trim(), contact: $('#xMob', b).value.trim(), email: $('#xMail', b).value.trim(), orgId: oid, orgName: org ? org.name : '', expertise: $('#xSec', b).value };
+      if (!d.name || !d.designation || !d.expertise) return toast(L('नाम, पद और सेक्टर भरें', 'Fill name, designation and sector'));
+      var me = mobileError(d.contact, true); if (me) return toast(me);
+      if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return toast(L('ईमेल सही नहीं है', 'Invalid email'));
+      var rec = Object.assign({}, x, d, { id: x.id || ('EXP-' + S.user.uid + '-' + uid36()), district: S.profile.district, createdBy: x.createdBy || S.user.uid, updated: Date.now() });
+      S.experts = S.experts.filter(function (y) { return y.id !== rec.id; }).concat([rec]);
+      DB.put('experts', rec).then(function () { return saveMasters('expert', [rec]); }).then(function () { closeModal(); toast(L('वक्ता सहेजा ✓', 'Saved ✓')); if (onSaved) onSaved(rec); });
+    };
+  });
 }
