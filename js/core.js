@@ -4,6 +4,31 @@ var CFG = window.KP_CONFIG;
 var $ = function (s, r) { return (r || document).querySelector(s); };
 var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
+/* ---------- rules (set by the Admin app; these are only the defaults) ---------- */
+var RULE_DEFAULTS = { verify_hours_pct: 50, verify_tick_pct: 60, verify_photo_required: true, credit_cap_pct: 80, pace_green: 90, pace_amber: 70, fast_pct: 130, rush_pct: 50, drag_pct: 150,
+  practical_share_warn: 35, remedial_exposure_pct: 65, remedial_consecutive: 3, attendance_warn_pct: 50, age_tolerance: 2, backdate_days: 2, activity_backdate_days: 2, ojt_backdate_days: 90,
+  late_hour: 18, max_lo_per_session: 2, w4_theory_streak: 3, checkin_required: true, practical_photo_required: true, min_void_reason_chars: 5, field_visit_default: 3,
+  reminder_hours: 48, offline_login_days: 30, pin_idle_min: 5, term_start_default: '04-01', term_end_default: '02-28' };
+var RULES = Object.assign({}, RULE_DEFAULTS);
+function R(k) { return RULES[k] !== undefined && RULES[k] !== '' ? RULES[k] : RULE_DEFAULTS[k]; }
+var LIST_DEFAULTS = {
+  not_held_reasons: [['Holiday', 'अवकाश', 'Holiday'], ['Exam', 'परीक्षा', 'Exam'], ['VT leave', 'VT अवकाश पर', 'VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर', 'VT on other duty'], ['No students', 'छात्र उपस्थित नहीं', 'No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं', 'Lab not available'], ['Other', 'अन्य', 'Other']],
+  lab_reasons: [['Not sanctioned', 'लैब स्वीकृत नहीं', 'Lab not sanctioned'], ['Equipment not received', 'उपकरण नहीं मिले', 'Equipment not received'], ['No room', 'कमरा उपलब्ध नहीं', 'No room available'], ['Under construction', 'लैब निर्माणाधीन', 'Lab under construction'], ['Other', 'अन्य (लिखें)', 'Other (write)']],
+  org_types: [['Industry', 'उद्योग / फ़ैक्ट्री', 'Industry / factory'], ['Workshop', 'वर्कशॉप / सर्विस सेंटर', 'Workshop / service centre'], ['Retail', 'दुकान / शोरूम / मॉल', 'Shop / showroom / mall'], ['Office', 'कार्यालय / IT कंपनी', 'Office / IT company'], ['Hospital', 'अस्पताल / क्लिनिक', 'Hospital / clinic'], ['Hotel', 'होटल / रेस्टोरेंट', 'Hotel / restaurant'], ['Farm', 'खेत / डेयरी / कृषि इकाई', 'Farm / dairy / agri unit'], ['Govt', 'सरकारी संस्थान', 'Government institution'], ['Training', 'ITI / प्रशिक्षण संस्थान', 'ITI / training institute'], ['Other', 'अन्य', 'Other']]
+};
+/* a list from the Admin app as [code, 'Hindi|English'] pairs; "Other" (with typing) is always kept last */
+function listPairs(name, keepCode) {
+  var src = (S.lists && S.lists[name] && S.lists[name].length) ? S.lists[name] : LIST_DEFAULTS[name].map(function (x) { return { code: x[0], hi: x[1], en: x[2], active: true }; });
+  var out = src.filter(function (x) { return x.active !== false || x.code === keepCode; }).map(function (x) { return [x.code, x.hi + '|' + (x.en || x.hi)]; });
+  var oth = out.filter(function (x) { return x[0] === 'Other'; })[0]; out = out.filter(function (x) { return x[0] !== 'Other'; });
+  if (oth || name !== 'org_types') out.push(oth || ['Other', 'अन्य|Other']);
+  return out;
+}
+function applyRules() {
+  CFG.BACKDATE_DAYS = R('backdate_days'); CFG.LATE_HOUR = R('late_hour'); CFG.REMINDER_HOURS = R('reminder_hours'); CFG.OFFLINE_LOGIN_DAYS = R('offline_login_days');
+  PIN_IDLE_MS = R('pin_idle_min') * 60000;
+}
+
 /* ---------- language ---------- */
 var LANG = localStorage.getItem('kp_lang') || 'hi';
 function L(hi, en) { return LANG === 'en' ? en : hi; }
@@ -28,7 +53,7 @@ function pct(a, b) { return b > 0 ? Math.round(a / b * 1000) / 10 : 0; }
 
 /* ---------- IndexedDB (tiny wrapper) ---------- */
 var DB = (function () {
-  var NAME = 'kaushal_pragati', VER = 2, STORES = ['kv', 'sections', 'students', 'equipment', 'checkins', 'forms', 'outbox', 'cur', 'orgs', 'experts'], db;
+  var NAME = 'kaushal_pragati', VER = 3, STORES = ['kv', 'sections', 'students', 'equipment', 'checkins', 'forms', 'outbox', 'cur', 'orgs', 'experts', 'labs'], db;
   function open() {
     return new Promise(function (res, rej) {
       var r = indexedDB.open(NAME, VER);
@@ -59,15 +84,18 @@ var DB = (function () {
 })();
 
 /* ---------- app state ---------- */
-var S = { user: null, profile: null, sections: [], students: [], equipment: [], checkins: [], forms: [], outbox: [], orgs: [], experts: [], cur: {}, schools: null, jobroles: [], vtps: [], syncing: false, lastSync: null, authError: false };
+var S = { comments: [], lists: null, rulesVer: '', curVer: '', user: null, profile: null, sections: [], students: [], equipment: [], checkins: [], forms: [], outbox: [], orgs: [], experts: [], labs: [], cur: {}, schools: null, jobroles: [], vtps: [], syncing: false, lastSync: null, authError: false };
 
 function kvGet(k) { return DB.get('kv', k).then(function (r) { return r ? r.v : null; }); }
 function kvSet(k, v) { return DB.put('kv', { id: k, v: v }); }
 
 function loadState() {
-  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('students'), DB.all('equipment'), DB.all('checkins'), DB.all('forms'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync'), DB.all('orgs'), DB.all('experts')])
+  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('students'), DB.all('equipment'), DB.all('checkins'), DB.all('forms'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync'), DB.all('orgs'), DB.all('experts'), DB.all('labs'), kvGet('rules'), kvGet('jobroles'), kvGet('comments')])
     .then(function (r) {
-      S.orgs = r[10]; S.experts = r[11];
+      S.orgs = r[10]; S.experts = r[11]; S.labs = r[12];
+      if (r[13]) { RULES = Object.assign({}, RULE_DEFAULTS, r[13].rules); S.lists = r[13].lists; S.rulesVer = r[13].ver; applyRules(); }
+      if (r[14]) { S.serverJobroles = r[14].list; S.curVer = r[14].ver; }
+      S.comments = r[15] || [];
       S.user = r[0]; S.profile = r[1]; S.sections = r[2]; S.students = r[3]; S.equipment = r[4]; S.checkins = r[5]; S.forms = r[6];
       S.outbox = r[7].sort(function (a, b) { return a.seq - b.seq; }); S.cur = {}; r[8].forEach(function (c) { S.cur[c.id] = c; }); S.lastSync = r[9];
     });
@@ -75,8 +103,9 @@ function loadState() {
 
 function getJSON(url) { return fetch(url, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
 function loadStatic() {
-  return Promise.all([getJSON('data/jobroles.json'), getJSON('data/vtps.json')]).then(function (r) { S.jobroles = r[0]; S.vtps = r[1]; });
+  return Promise.all([S.serverJobroles ? S.serverJobroles : getJSON('data/jobroles.json'), getJSON('data/vtps.json')]).then(function (r) { S.jobroles = r[0]; S.vtps = r[1]; });
 }
+function activeJobroles() { return S.jobroles.filter(function (j) { return j.active !== false; }); }
 function loadSchools() { if (S.schools) return Promise.resolve(S.schools); return getJSON('data/schools.json').then(function (s) { S.schools = s; return s; }); }
 /* ownership: data belongs to the school; each section has a current VT */
 function ownerOf(x) { return x ? (x.vt || String(x.id || '').split('-')[0]) : ''; }
@@ -87,6 +116,10 @@ function myForms() { return S.forms.filter(isMine); }
 function role(code) { return S.jobroles.filter(function (j) { return j.code === code; })[0]; }
 function ensureCurriculum(code) {
   if (S.cur[code]) return Promise.resolve(S.cur[code]);
+  if (isOnline() && apiReady() && S.user && !S.user.demo) return bootstrap({ codes: [code], forceCur: true }).then(function () { return S.cur[code] || staticCurriculum(code); }, function () { return staticCurriculum(code); });
+  return staticCurriculum(code);
+}
+function staticCurriculum(code) {
   return getJSON('data/cur/' + code + '.json').then(function (c) { c.id = code; S.cur[code] = c; return DB.put('cur', c).then(function () { return c; }); });
 }
 function ensureAllCurricula() { var codes = {}; S.sections.filter(function (s) { return s.active !== false; }).forEach(function (s) { codes[s.jr] = 1; }); return Promise.all(Object.keys(codes).map(ensureCurriculum)); }
@@ -105,10 +138,40 @@ function api(action, body, timeoutMs) {
     .then(function (j) {
       clearTimeout(timer);
       if (j && j.error === 'auth') { S.authError = true; updateTopbar(); }
+      if (j && action !== 'bootstrap' && action !== 'login' && S.user && !S.user.demo && ((j.rulesVer && j.rulesVer !== S.rulesVer) || (j.curVer && S.curVer && j.curVer !== S.curVer))) { clearTimeout(S._bt); S._bt = setTimeout(function () { bootstrap(); }, 800); }
       if (j && j.epoch !== undefined && S.user && action !== 'login' && S.user.epoch !== undefined && String(j.epoch) !== String(S.user.epoch)) { dataReset(j.epoch); throw new Error('reset'); }
       return j;
     })
     .catch(function (e) { clearTimeout(timer); throw e; });
+}
+
+/* ---------- rules + curriculum from the server (Admin app / curriculum sheet) ---------- */
+function bootstrap(opt) {
+  opt = opt || {};
+  if (!isOnline() || !apiReady() || !S.user || S.user.demo) return Promise.resolve();
+  var codes = {}; S.sections.forEach(function (s) { if (s.active !== false) codes[s.jr] = 1; }); (opt.codes || []).forEach(function (c) { codes[c] = 1; });
+  return api('bootstrap', { rulesVer: S.rulesVer, curVer: opt.forceCur ? '' : S.curVer, codes: Object.keys(codes) }, 60000).then(function (r) {
+    if (!r || !r.ok) return;
+    var p = [];
+    if (r.rules) { RULES = Object.assign({}, RULE_DEFAULTS, r.rules); S.lists = r.lists; S.rulesVer = r.rulesVer; applyRules(); p.push(kvSet('rules', { rules: r.rules, lists: r.lists, ver: r.rulesVer })); }
+    if (r.jobroles) {
+      S.jobroles = r.jobroles; S.serverJobroles = r.jobroles; S.curVer = r.curVer; p.push(kvSet('jobroles', { list: r.jobroles, ver: r.curVer }));
+      Object.keys(r.cur || {}).forEach(function (code) { var c = r.cur[code]; c.id = code; c.ver = r.curVer; S.cur[code] = c; p.push(DB.put('cur', c)); });
+    }
+    return Promise.all(p).then(function () { if ((r.rules || r.jobroles) && window.onRulesChanged) window.onRulesChanged(); });
+  });
+}
+
+/* ---------- comments from officials (Dashboard App) ---------- */
+function fetchComments() {
+  if (!isOnline() || !apiReady() || !S.user || S.user.demo) return Promise.resolve();
+  return api('comments', {}, 30000).then(function (r) {
+    if (!r || !r.ok) return; var changed = JSON.stringify(r.comments || []) !== JSON.stringify(S.comments || []);
+    S.comments = r.comments || []; if (!changed) return;
+    return kvSet('comments', S.comments).then(function () {
+      var t = (location.hash || '').slice(1).split('/')[0]; if (['dashboard', '', 'comments'].indexOf(t) >= 0 && window.handleRoute) handleRoute();
+    });
+  }).catch(function () {});
 }
 
 /* ---------- outbox / sync ---------- */
@@ -330,8 +393,9 @@ function ageOn1Apr(dob) {
 function ageWarning(dob, cls) {
   var a = ageOn1Apr(dob); if (a === null || !cls) return '';
   var exp = Number(cls) + 5;
-  if (a < exp - 2) return L('उम्र ' + a + ' वर्ष – कक्षा ' + cls + ' के लिए कम है (सामान्य ' + exp + ' ±2)', 'Age ' + a + ' – low for class ' + cls + ' (usual ' + exp + ' ±2)');
-  if (a > exp + 2) return L('उम्र ' + a + ' वर्ष – कक्षा ' + cls + ' के लिए अधिक है (सामान्य ' + exp + ' ±2)', 'Age ' + a + ' – high for class ' + cls + ' (usual ' + exp + ' ±2)');
+  var tol = R('age_tolerance');
+  if (a < exp - tol) return L('उम्र ' + a + ' वर्ष – कक्षा ' + cls + ' के लिए कम है (सामान्य ' + exp + ' ±' + tol + ')', 'Age ' + a + ' – low for class ' + cls + ' (usual ' + exp + ' ±' + tol + ')');
+  if (a > exp + tol) return L('उम्र ' + a + ' वर्ष – कक्षा ' + cls + ' के लिए अधिक है (सामान्य ' + exp + ' ±' + tol + ')', 'Age ' + a + ' – high for class ' + cls + ' (usual ' + exp + ' ±' + tol + ')');
   return '';
 }
 

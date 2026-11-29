@@ -66,8 +66,8 @@ function finishLogin(u, offline) {
     return kvSet('user', u).then(function () { return kvSet('session', true); });
   }).then(function () {
     if (!offline && !u.demo && !S.forms.length) return restoreFromServer(true);
-  }).then(function () { return ensureAllCurricula().catch(function () {}); })
-    .then(function () { LOGGED_IN = true; toast(L('स्वागत है, ', 'Welcome, ') + (S.profile && S.profile.name || u.name)); route(isSetupDone() ? '#dashboard' : '#setup/1'); syncNow(); });
+  }).then(function () { return u.demo ? null : bootstrap().catch(function () {}); }).then(function () { return ensureAllCurricula().catch(function () {}); })
+    .then(function () { LOGGED_IN = true; toast(L('स्वागत है, ', 'Welcome, ') + (S.profile && S.profile.name || u.name)); route(isSetupDone() ? '#dashboard' : '#setup/1'); syncNow(); fetchComments(); });
 }
 
 function restoreFromServer(silent, params) {
@@ -80,7 +80,7 @@ function restoreFromServer(silent, params) {
     return Promise.all([
       d.profile && !S.profile ? kvSet('profile', d.profile) : null,
       DB.putMany('sections', d.sections || []), DB.putMany('students', d.students || []), DB.putMany('equipment', d.equipment || []),
-      DB.putMany('checkins', chk), DB.putMany('forms', forms), DB.putMany('orgs', d.orgs || []), DB.putMany('experts', d.experts || [])
+      DB.putMany('checkins', chk), DB.putMany('forms', forms), DB.putMany('orgs', d.orgs || []), DB.putMany('experts', d.experts || []), DB.putMany('labs', d.labs || [])
     ]).then(loadState).then(function () { return ensureAllCurricula().catch(function () {}); }).then(function () { if (!silent) toast(L('सर्वर से डेटा वापस लाया गया ✓', 'Data restored from server ✓')); });
   }).catch(function () { if (!silent) toast(L('सर्वर से डेटा नहीं मिल सका', 'Could not restore from server')); });
 }
@@ -96,7 +96,7 @@ function stepDone(n) {
   if (n === 1) return !!(S.profile && S.profile.udise && S.profile.name && S.profile.termStart && S.profile.termEnd);
   if (n === 2) return mySections().length > 0;
   if (n === 3) return stepDone(2) && mySections().every(function (s) { return activeStudents(s).length > 0; });
-  if (n === 4) return stepDone(2) && rolesInUse().every(function (code) { return equipmentFor(code).every(function (e) { return !!e.status; }); });
+  if (n === 4) return stepDone(2) && rolesInUse().every(function (code) { var lb = labFor(code); if (!lb || !lb.lab) return false; if (lb.lab === 'no') return !!lb.reason && (lb.reason !== 'Other' || !!lb.reasonOther); return equipmentFor(code).every(function (e) { return !!e.status; }); });
   return false;
 }
 function isSetupDone() { return !!(S.profile && S.profile.setupDone) && stepDone(1) && stepDone(2) && stepDone(3) && stepDone(4); }
@@ -269,7 +269,7 @@ function sectionModal(s, sectors) {
     '<label>' + L('पढ़ाई की आरंभ तिथि (सिर्फ़ अगर सत्र आरंभ से अलग हो)', 'Teaching start date (only if different from term start)') + '</label><input id="mStart" type="date" value="' + esc(s && s.start || '') + '">' +
     (hasData ? '<p class="small muted">' + L('इस सेक्शन पर एंट्री हो चुकी है – सिर्फ़ सेक्शन अक्षर और पीरियड बदले जा सकते हैं।', 'Entries exist – only section letter and periods can be changed.') + '</p>' : '') +
     '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
-    function fillRoles() { var sec = $('#mSector', b).value; $('#mRole', b).innerHTML = '<option value="">—</option>' + S.jobroles.filter(function (j) { return j.sector === sec; }).map(function (j) { return opt(j.code, j.name + ' (' + j.qp + ')', s && s.jr); }).join(''); fillCls(); }
+    function fillRoles() { var sec = $('#mSector', b).value; $('#mRole', b).innerHTML = '<option value="">—</option>' + activeJobroles().filter(function (j) { return j.sector === sec; }).map(function (j) { return opt(j.code, j.name + ' (' + j.qp + ')', s && s.jr); }).join(''); fillCls(); }
     function fillCls() { var j = role($('#mRole', b).value); $('#mCls', b).innerHTML = j ? j.classes.map(function (c) { return opt(c, c, s && s.cls); }).join('') : ''; }
     $('#mSector', b).onchange = fillRoles; $('#mRole', b).onchange = fillCls; fillRoles();
     $('#mNo', b).onclick = closeModal;
@@ -482,20 +482,41 @@ function promoteModal(sec) {
 }
 
 /* ---------- Step 4: equipment ---------- */
+var LAB_REASONS = [['Not sanctioned', 'लैब स्वीकृत नहीं|Lab not sanctioned'], ['Equipment not received', 'उपकरण नहीं मिले|Equipment not received'], ['No room', 'कमरा उपलब्ध नहीं|No room available'], ['Under construction', 'लैब निर्माणाधीन|Lab under construction'], ['Other', 'अन्य (लिखें)|Other (write)']];
+function labFor(code) { return S.labs.filter(function (l) { return l.jr === code && l.udise === (S.profile && S.profile.udise); })[0]; }
+function hasLab(code) { var l = labFor(code); return !l || l.lab !== 'no'; }
 function setupEquipment() {
   var codes = rolesInUse();
   render('<div class="card">' + stepHeader(4).replace('<h1>', '<h1 style="margin-top:0">') +
-    '<p class="small muted">' + L('पाठ्यक्रम में दिए गए हर उपकरण/सामग्री की स्थिति चुनें।', 'Mark the status of each equipment/material listed in the curriculum.') + '</p>' +
+    '<p class="small muted">' + L('हर जॉब रोल के लिए पहले बताएँ कि VE लैब है या नहीं। लैब हो तो हर उपकरण की स्थिति चुनें।', 'For each job role first say whether there is a VE lab. If yes, mark each item.') + '</p>' +
     codes.map(function (code) {
-      var r = role(code), items = equipmentFor(code);
-      return '<h2 style="margin-top:14px">' + esc(r ? r.name : code) + '</h2>' +
-        (items.length ? '' : '<div class="alert small">' + L('पाठ्यक्रम में उपकरण सूची नहीं है – ज़रूरत हो तो नीचे से जोड़ें।', 'No equipment list in curriculum – add items below if needed.') + '</div>') +
-        '<div class="row wrap" style="margin-bottom:6px"><button class="btn ghost sm" data-all="' + code + '">' + L('सभी उपलब्ध', 'Mark all available') + '</button><button class="btn ghost sm" data-addeq="' + code + '">+ ' + L('उपकरण जोड़ें', 'Add item') + '</button></div>' +
-        items.map(function (e, i) {
-          return '<div class="lo-row"><div class="small">' + esc(e.item) + '</div><div class="seg" style="margin-top:4px" data-eq="' + code + '" data-item="' + esc(e.item) + '">' + EQ_STATUS.map(function (s) { return '<button class="' + (e.status === s[0] ? 'on' : '') + '" data-st="' + s[0] + '">' + LL(s[1]) + '</button>'; }).join('') + '</div></div>';
-        }).join('');
+      var r = role(code), items = equipmentFor(code), lb = labFor(code) || {};
+      var h = '<h2 style="margin-top:14px">' + esc(r ? r.name : code) + '</h2>' +
+        '<label>' + L('क्या इस जॉब रोल की VE लैब है?', 'Is there a VE lab for this job role?') + ' <span class="req">*</span></label><div class="seg" data-lab="' + code + '"><button data-v="yes" class="' + (lb.lab === 'yes' ? 'on' : '') + '">' + L('हाँ', 'Yes') + '</button><button data-v="no" class="' + (lb.lab === 'no' ? 'on' : '') + '">' + L('नहीं', 'No') + '</button></div>';
+      if (lb.lab === 'no') {
+        h += '<label>' + L('कारण', 'Reason') + ' <span class="req">*</span></label><select data-labr="' + code + '"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' + listPairs('lab_reasons', lb.reason).map(function (x) { return opt(x[0], LL(x[1]), lb.reason); }).join('') + '</select>' +
+          (lb.reason === 'Other' ? '<input data-labo="' + code + '" maxlength="100" placeholder="' + L('कारण लिखें', 'Write reason') + '" value="' + esc(lb.reasonOther || '') + '" style="margin-top:6px">' : '') +
+          '<label>' + L('टिप्पणी', 'Remarks') + '</label><textarea data-labm="' + code + '" maxlength="200">' + esc(lb.remarks || '') + '</textarea>';
+      } else if (lb.lab === 'yes') {
+        h += '<label>' + L('टिप्पणी (वैकल्पिक)', 'Remarks (optional)') + '</label><input data-labm="' + code + '" maxlength="200" value="' + esc(lb.remarks || '') + '">' +
+          (items.length ? '' : '<div class="alert small">' + L('पाठ्यक्रम में उपकरण सूची नहीं है – ज़रूरत हो तो नीचे से जोड़ें।', 'No equipment list in curriculum – add items below if needed.') + '</div>') +
+          '<div class="row wrap" style="margin:8px 0 6px"><button class="btn ghost sm" data-all="' + code + '">' + L('सभी उपलब्ध', 'Mark all available') + '</button><button class="btn ghost sm" data-addeq="' + code + '">+ ' + L('उपकरण जोड़ें', 'Add item') + '</button></div>' +
+          items.map(function (e) {
+            return '<div class="lo-row"><div class="small">' + esc(e.item) + '</div><div class="seg" style="margin-top:4px" data-eq="' + code + '" data-item="' + esc(e.item) + '">' + EQ_STATUS.map(function (st) { return '<button class="' + (e.status === st[0] ? 'on' : '') + '" data-st="' + st[0] + '">' + LL(st[1]) + '</button>'; }).join('') + '</div></div>';
+          }).join('');
+      }
+      return h;
     }).join('') + stepButtons(4, stepDone(4)) + '</div>');
-  var changed = {};
+  var changed = {}, labChanged = {};
+  function labRec(code) {
+    var l = labFor(code);
+    if (!l) { l = { id: S.profile.udise + '|' + code, udise: S.profile.udise, jr: code, jrName: (role(code) || {}).name }; S.labs.push(l); }
+    labChanged[l.id] = l; l.updated = Date.now(); return l;
+  }
+  $$('[data-lab] button').forEach(function (b) { b.onclick = function () { var l = labRec(b.parentNode.dataset.lab); l.lab = b.dataset.v; if (l.lab === 'yes') { l.reason = ''; l.reasonOther = ''; } persist(true); }; });
+  $$('[data-labr]').forEach(function (sl) { sl.onchange = function () { var l = labRec(sl.dataset.labr); l.reason = sl.value; persist(true); }; });
+  $$('[data-labo]').forEach(function (i) { i.oninput = function () { var l = labRec(i.dataset.labo); l.reasonOther = i.value.trim(); persist(); }; });
+  $$('[data-labm]').forEach(function (i) { i.oninput = function () { var l = labRec(i.dataset.labm); l.remarks = i.value.trim(); persist(); }; });
   function setStatus(code, item, st) {
     var rec = S.equipment.filter(function (e) { return e.jr === code && e.item === item; })[0];
     if (!rec) { rec = { id: S.profile.udise + '|' + code + '|' + item, jr: code, jrName: (role(code) || {}).name, item: item }; S.equipment.push(rec); }
@@ -514,16 +535,24 @@ function setupEquipment() {
     };
   });
   var tmr;
+  function write() {
+    var rows = Object.keys(changed).map(function (k) { return changed[k]; }), labs = Object.keys(labChanged).map(function (k) { return labChanged[k]; });
+    changed = {}; labChanged = {};
+    var p = Promise.resolve();
+    if (labs.length) p = p.then(function () { return DB.putMany('labs', labs); }).then(function () { return saveMasters('lab', labs); });
+    if (rows.length) p = p.then(function () { return DB.putMany('equipment', rows); }).then(function () { return saveMasters('equipment', rows); });
+    return p;
+  }
   function persist(rerender) {
     clearTimeout(tmr);
-    var write = function () { var rows = Object.keys(changed).map(function (k) { return changed[k]; }); changed = {}; if (!rows.length) return Promise.resolve(); return DB.putMany('equipment', rows).then(function () { return saveMasters('equipment', rows); }); };
     if (rerender) write().then(setupEquipment); else { tmr = setTimeout(write, 1200); var nx = $('#stNext'); if (nx) nx.disabled = !stepDone(4); }
   }
   bindStepNav(4, function () {
-    if (!stepDone(4)) { toast(L('हर उपकरण की स्थिति चुनें', 'Select status for every item')); return false; }
-    var rows = Object.keys(changed).map(function (k) { return changed[k]; }); changed = {};
-    return rows.length ? DB.putMany('equipment', rows).then(function () { return saveMasters('equipment', rows); }) : true;
+    clearTimeout(tmr);
+    if (!stepDone(4)) { toast(L('हर जॉब रोल के लिए लैब का उत्तर, और लैब हो तो हर उपकरण की स्थिति; न हो तो कारण चुनें', 'For each job role answer the lab question, then mark every item (or give the reason if no lab)')); return false; }
+    return write().then(function () { return true; });
   });
+  var bk = $('#stBack'); if (bk && S.profile && S.profile.setupDone) { var ob = bk.onclick; bk.onclick = function () { clearTimeout(tmr); write().then(function () { ob(); }); }; }
 }
 
 /* ---------- Step 5: confirm ---------- */

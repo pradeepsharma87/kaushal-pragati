@@ -9,11 +9,11 @@ function activeStudents(sec) { return S.students.filter(function (s) { return s.
 /* term (session) dates: school level from profile, section may start later */
 function termOf(sec) {
   var p = S.profile || {}, y = Number(academicYear().slice(0, 4));
-  var start = (sec && sec.start) || p.termStart || (y + '-04-01'), end = p.termEnd || ((y + 1) + '-02-28');
+  var start = (sec && sec.start) || p.termStart || (y + '-' + R('term_start_default')), end = p.termEnd || ((y + 1) + '-' + R('term_end_default'));
   return { start: start, end: end };
 }
 function daysBetween(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5); }
-function paceStatus(p) { if (p === null) return { key: 'na', icon: '⚪', label: L('अभी नहीं', 'Not yet') }; if (p >= 90) return { key: 'ok', icon: '🟢', label: L('समय पर', 'On track') }; if (p >= 70) return { key: 'slow', icon: '🟡', label: L('थोड़ा पीछे', 'Slightly behind') }; return { key: 'behind', icon: '🔴', label: L('बहुत पीछे', 'Far behind') }; }
+function paceStatus(p) { if (p === null) return { key: 'na', icon: '⚪', label: L('अभी नहीं', 'Not yet') }; if (p >= R('pace_green')) return { key: 'ok', icon: '🟢', label: L('समय पर', 'On track') }; if (p >= R('pace_amber')) return { key: 'slow', icon: '🟡', label: L('थोड़ा पीछे', 'Slightly behind') }; return { key: 'behind', icon: '🔴', label: L('बहुत पीछे', 'Far behind') }; }
 function byRoll(a, b) { var x = num(a.roll, 1e9), y = num(b.roll, 1e9); return x === y ? String(a.roll).localeCompare(String(b.roll)) : x - y; }
 function rosterOn(sec, date) {
   return sectionRoster(sec).filter(function (s) { return (!s.joined || s.joined <= date) && (!s.leftOn || s.leftOn >= date) && (s.secId === sec.id || (s.secTo && s.secTo[sec.id] && s.secTo[sec.id] >= date)); });
@@ -25,7 +25,7 @@ function sessionsOf(sec, exceptId) {
 function activitiesOf(sec, atype) {
   return S.forms.filter(function (f) { return f.type === 'activity' && f.status === 'submitted' && f.secId === sec.id && (!atype || f.atype === atype); });
 }
-function losOf(sec) { var c = S.cur[sec.jr]; return c ? c.los.filter(function (l) { return l.c === Number(sec.cls); }) : []; }
+function losOf(sec) { var c = S.cur[sec.jr]; return c ? c.los.filter(function (l) { return l.c === Number(sec.cls) && l.active !== false; }) : []; }
 function eventsOf(sec) { var c = S.cur[sec.jr]; return c ? c.events.filter(function (e) { return e.c === Number(sec.cls); }) : []; }
 
 /* LO-level status for one section. extra = an unsaved session to include (for warnings) */
@@ -50,16 +50,17 @@ function loTable(sec, exceptId, extra) {
   order.forEach(function (id) {
     var x = m[id], lo = x.lo, P = lo.ph || 0, totalItems = lo.tt.length + lo.pa.length, ticked = Object.keys(x.ticks).length;
     x.tickPct = totalItems ? ticked / totalItems : 1;
-    x.verified = x.claimed && x.A >= 0.5 * P && (!lo.pr || x.prac) && x.tickPct >= 0.6;
+    var vh = R('verify_hours_pct') / 100, vt = R('verify_tick_pct') / 100;
+    x.verified = x.claimed && x.A >= vh * P && (!lo.pr || !R('verify_photo_required') || x.prac) && x.tickPct >= vt;
     x.state = x.verified ? 'verified' : x.claimed ? 'claimed' : x.n ? 'started' : 'not';
-    x.credit = x.verified ? P : Math.min(x.A, 0.8 * P);
+    x.credit = x.verified ? P : Math.min(x.A, R('credit_cap_pct') / 100 * P);
     x.ratio = P ? x.A / P : 0;
-    x.rush = x.claimed && x.ratio < 0.5; x.drag = x.ratio > 1.5;
+    x.rush = x.claimed && x.ratio < R('rush_pct') / 100; x.drag = x.ratio > R('drag_pct') / 100;
     x.why = [];
     if (x.claimed && !x.verified) {
-      if (x.A < 0.5 * P) x.why.push(L('घंटे निर्धारित के 50% से कम', 'Hours below 50% of planned'));
-      if (lo.pr && !x.prac) x.why.push(L('फ़ोटो सहित प्रायोगिक सत्र नहीं', 'No practical session with photo'));
-      if (x.tickPct < 0.6) x.why.push(L('60% से कम टॉपिक/गतिविधियाँ टिक', 'Less than 60% topics/activities ticked'));
+      if (x.A < vh * P) x.why.push(L('घंटे निर्धारित के ' + R('verify_hours_pct') + '% से कम', 'Hours below ' + R('verify_hours_pct') + '% of planned'));
+      if (lo.pr && R('verify_photo_required') && !x.prac) x.why.push(L('फ़ोटो सहित प्रायोगिक सत्र नहीं', 'No practical session with photo'));
+      if (x.tickPct < vt) x.why.push(L(R('verify_tick_pct') + '% से कम टॉपिक/गतिविधियाँ टिक', 'Less than ' + R('verify_tick_pct') + '% topics/activities ticked'));
     }
   });
   return { map: m, order: order };
@@ -97,7 +98,7 @@ function sectionStats(sec) {
     return { e: e, done: done, req: e.req || 1 };
   });
   var fvEv = eventsOf(sec).filter(function (e) { return e.name === 'Field visit'; })[0];
-  o.fv = { done: acts.filter(function (a) { return a.atype === 'visit'; }).length, req: fvEv ? (fvEv.req || 3) : 3 };
+  o.fv = { done: acts.filter(function (a) { return a.atype === 'visit'; }).length, req: fvEv ? (fvEv.req || R('field_visit_default')) : R('field_visit_default') };
   o.ojt = acts.filter(function (a) { return a.atype === 'ojt'; });
   o.gl = acts.filter(function (a) { return a.atype === 'guest'; }).length;
   // students: exposure, attendance, remedial
@@ -108,7 +109,7 @@ function sectionStats(sec) {
     taught.forEach(function (id) { var x = t.map[id]; if (x.present[s.id]) { got += x.lo.ph; run = 0; } else { missed.push(id); run++; maxRun = Math.max(maxRun, run); } });
     var heldFor = held.filter(function (f) { return (!s.joined || s.joined <= f.date); }), pres = heldFor.filter(function (f) { return (f.absent || []).indexOf(s.id) < 0; }).length;
     var exp = denom ? pct(got, denom) : null;
-    return { s: s, exp: exp, att: pct(pres, heldFor.length), sessions: heldFor.length, missed: missed, remedial: denom > 0 && (exp < 65 || maxRun >= 3) };
+    return { s: s, exp: exp, att: pct(pres, heldFor.length), sessions: heldFor.length, missed: missed, remedial: denom > 0 && (exp < R('remedial_exposure_pct') || maxRun >= R('remedial_consecutive')) };
   });
   var withExp = o.students.filter(function (x) { return x.exp !== null; });
   o.expAvg = withExp.length ? r1(withExp.reduce(function (s, x) { return s + x.exp; }, 0) / withExp.length) : null;
@@ -124,7 +125,7 @@ function sectionStats(sec) {
   o.expected = r1(o.P * o.elapsed);
   o.pace = o.expected > 0 ? Math.round(o.hours / o.expected * 100) : null;
   o.covVsTime = o.elapsed > 0 ? Math.round(o.cov / (o.elapsed * 100) * 100) : null;
-  o.fast = o.covVsTime !== null && o.covVsTime > 130;
+  o.fast = o.covVsTime !== null && o.covVsTime > R('fast_pct');
   o.status = paceStatus(o.pace);
   o.eta = (o.hours > 0 && gone > 0) ? addDays(tm.start, Math.round(gone * o.P / o.hours)) : null;
   o.voids = S.forms.filter(function (f) { return f.secId === sec.id && f.status === 'void'; }).length;

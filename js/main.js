@@ -7,15 +7,16 @@ function handleRoute() {
   if (!LOGGED_IN || !S.user) return viewLogin();
   var h = location.hash || '#dashboard', parts = h.slice(1).split('/'), top = parts[0];
   var setupDone = isSetupDone();
-  if (!setupDone && ['setup', 'settings'].indexOf(top) < 0) { if (S.profile && S.profile.setupDone) { /* masters became incomplete */ } else return route('#setup/1'); }
+  if (!setupDone && ['setup', 'settings', 'comments'].indexOf(top) < 0) { if (S.profile && S.profile.setupDone) { /* masters became incomplete */ } else return route('#setup/1'); }
   $('#bottomnav').classList.toggle('hidden', !setupDone && top === 'setup');
   $$('#bottomnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === top || (top === 'section' && a.dataset.tab === 'dashboard') || (['form', 'checkin'].indexOf(top) >= 0 && a.dataset.tab === 'new') || (top === 'view' && a.dataset.tab === 'forms')); });
-  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
+  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin', 'comments'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
   try {
     if (top === 'dashboard' || top === '') return viewDashboard();
     if (top === 'forms') return viewForms();
     if (top === 'new') return viewNew();
     if (top === 'masters') return viewMasters();
+    if (top === 'comments') return viewComments();
     if (top === 'settings') return viewSettings();
     if (top === 'setup') return viewSetup(Number(parts[1]) || 1);
     if (top === 'checkin') return viewCheckin();
@@ -37,7 +38,7 @@ function start() {
   window.addEventListener('online', function () { updateTopbar(); syncNow(); });
   window.addEventListener('offline', updateTopbar);
   window.addEventListener('hashchange', handleRoute);
-  window.onSynced = function () { var t = (location.hash || '').slice(1).split('/')[0]; if (['dashboard', 'forms', 'view', ''].indexOf(t) >= 0) handleRoute(); };
+  window.onSynced = function () { clearTimeout(S._cmT); S._cmT = setTimeout(fetchComments, 3000); var t = (location.hash || '').slice(1).split('/')[0]; if (['dashboard', 'forms', 'view', ''].indexOf(t) >= 0) handleRoute(); };
   setInterval(function () { syncNow(); }, 180000);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { S.hiddenAt = Date.now(); return; }
@@ -49,7 +50,7 @@ function start() {
     LOGGED_IN = !!(sess && S.user);
     updateTopbar();
     if (LOGGED_IN && pinEnabled()) { render('<div class="splash">🔒</div>'); showPinLock(handleRoute); } else handleRoute();
-    if (LOGGED_IN) { ensureAllCurricula().catch(function () {}); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); }
+    if (LOGGED_IN) { bootstrap().catch(function () {}).then(function () { return ensureAllCurricula(); }).catch(function () {}); fetchComments(); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); }
   }).catch(function (e) {
     render('<div class="alert err">' + L('ऐप शुरू नहीं हो सका: ', 'App could not start: ') + esc(e && e.message) + '<br>' + L('पहली बार ऐप खोलने के लिए इंटरनेट आवश्यक है।', 'Internet is needed to open the app the first time.') + '</div>');
   });

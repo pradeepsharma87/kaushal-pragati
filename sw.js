@@ -1,5 +1,5 @@
 /* Kaushal Pragati – service worker (offline app shell) */
-var VERSION = 'kp-v1.1.0';
+var VERSION = 'kp-v1.4.0';
 var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/core.js', 'js/calc.js', 'js/setup.js', 'js/forms.js', 'js/views.js', 'js/main.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'data/jobroles.json', 'data/vtps.json', 'data/schools.json'];
 
@@ -14,6 +14,7 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;                                   // API calls (POST) go straight to network
   if (url.hostname.indexOf('script.google') >= 0 || url.hostname.indexOf('googleusercontent') >= 0 || url.hostname.indexOf('drive.google') >= 0) return;
   var sameOrigin = url.origin === self.location.origin;
+  if (sameOrigin && (url.pathname.indexOf('/admin/') >= 0 || url.pathname.indexOf('/dashboard/') >= 0)) return;   // Admin & Dashboard apps are online-only: always fresh
   if (sameOrigin || /fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr\.net/.test(url.hostname)) {
     // cache first, refresh in background (stale-while-revalidate)
     e.respondWith(caches.open(VERSION).then(function (c) {
