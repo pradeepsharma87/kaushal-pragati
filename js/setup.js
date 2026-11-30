@@ -80,7 +80,7 @@ function restoreFromServer(silent, params) {
     return Promise.all([
       d.profile && !S.profile ? kvSet('profile', d.profile) : null,
       DB.putMany('sections', d.sections || []), DB.putMany('students', d.students || []), DB.putMany('equipment', d.equipment || []),
-      DB.putMany('checkins', chk), DB.putMany('forms', forms), DB.putMany('orgs', d.orgs || []), DB.putMany('experts', d.experts || []), DB.putMany('labs', d.labs || [])
+      DB.putMany('checkins', chk), DB.putMany('forms', forms), DB.putMany('orgs', d.orgs || []), DB.putMany('experts', d.experts || []), DB.putMany('labs', (d.labs || []).map(function (l) { l.id = l.id || (l.udise + '|' + l.jr); return l; }))
     ]).then(loadState).then(function () { return ensureAllCurricula().catch(function () {}); }).then(function () { if (!silent) toast(L('सर्वर से डेटा वापस लाया गया ✓', 'Data restored from server ✓')); });
   }).catch(function () { if (!silent) toast(L('सर्वर से डेटा नहीं मिल सका', 'Could not restore from server')); });
 }

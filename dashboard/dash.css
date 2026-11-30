@@ -67,15 +67,15 @@ table.t td.exp{background:#fbfaf7!important;padding:12px}
 .more{text-align:center;padding:8px}
 .pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.72rem;font-weight:700;white-space:nowrap}
 .st-ok{background:#d6efec;color:#11605d} .st-slow{background:#fbecd0;color:#8a5a0b} .st-behind{background:#f4d9db;color:#7e1b1e} .st-na{background:#eceff3;color:#5d6472}
-.lv-v{background:#d6efec;color:#11605d} .lv-c{background:#fbecd0;color:#8a5a0b} .lv-s{background:#dfe6fb;color:#1d3256} .lv-n{background:#eceff3;color:#5d6472}
+.lv-v{background:#d6efec;color:#11605d} .lv-c{background:#fbecd0;color:#8a5a0b} .lv-g{background:#dfe6fb;color:#1d3256} .lv-s{background:#ede4f3;color:#5B1E6B} .lv-n{background:#eceff3;color:#5d6472}
 .tag{display:inline-block;background:#eef1f8;color:var(--primary);border-radius:6px;padding:0 6px;font-size:.7rem;margin:1px 2px 1px 0}
 .flag{color:var(--red);font-weight:700}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1.5px solid var(--line);background:#fff;border-radius:16px;padding:3px 10px;font-size:.78rem;cursor:pointer;font-weight:600}
 .chip.on{background:var(--primary);color:#fff;border-color:var(--primary)}
 .heat{display:flex;flex-wrap:wrap;gap:3px} .heat i{width:16px;height:16px;border-radius:3px;display:inline-block;cursor:help}
-.h-v{background:#1E8481} .h-c{background:#E7A740} .h-s{background:#8fa3d6} .h-n{background:#e3e3de}
-.unitrow{display:grid;grid-template-columns:44px 1fr 110px 70px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line);font-size:.8rem}
+.h-v{background:#1E8481} .h-c{background:#E7A740} .h-g{background:#8fa3d6} .h-s{background:#c9b3d8} .h-n{background:#e3e3de}
+.unitrow{display:grid;grid-template-columns:44px 1fr 120px 190px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line);font-size:.8rem}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.75rem;color:var(--muted)} .legend i{width:12px;height:12px;border-radius:3px;display:inline-block;vertical-align:-2px;margin-right:4px}
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .ph{background:#eceae4;border-radius:8px;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:.75rem;color:var(--muted);cursor:pointer;overflow:hidden;text-align:center;padding:4px}

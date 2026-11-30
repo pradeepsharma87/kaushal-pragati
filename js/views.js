@@ -64,7 +64,7 @@ function viewDashboard() {
       if (!x) return '<div class="card">' + esc(secLabel(secs[i])) + ' – ' + L('पाठ्यक्रम लोड नहीं हुआ (इंटरनेट से एक बार खोलें)', 'curriculum not loaded (open once with internet)') + '</div>';
       return '<div class="card" data-open="' + x.sec.id + '" style="cursor:pointer"><div class="row between"><b>' + esc(secLabel(x.sec)) + '</b><span class="pill-num">' + x.cov + '%</span></div>' +
         '<div class="small" style="margin-top:2px">' + x.status.icon + ' ' + x.status.label + (x.pace !== null ? ' · Pace ' + x.pace + '%' : '') + (x.fast ? ' · ⬆ ' + L('बहुत तेज़', 'very fast') : '') + (hasLab(x.sec.jr) ? '' : ' · 🔬 ' + L('लैब नहीं', 'no lab')) + '</div>' +
-        '<div class="small muted" style="margin:4px 0">Part A ' + x.covA + '% · Part B ' + x.covB + '% · LO ✓' + x.counts.verified + ' ◉' + x.counts.claimed + ' ◐' + x.counts.started + ' ○' + x.counts.not + '</div>' + bar(x.cov) +
+        '<div class="small muted" style="margin:4px 0">Part A ' + x.covA + '% · Part B ' + x.covB + '% · LO ✓' + x.counts.verified + ' ◉' + x.counts.claimed + ' ◑' + x.counts.going + ' ◔' + x.counts.started + ' ○' + x.counts.not + '</div>' + (x.full.length ? '<div class="tiny" style="color:var(--red)">⏱ ' + x.full.length + L(' LO के घंटे पूरे – स्थिति "पूर्ण" चुनें?', ' LOs have their hours done – mark complete?') + '</div>' : '') + bar(x.cov) +
         '<div class="grid3 small" style="margin-top:8px"><div>' + L('सत्र', 'Sessions') + '<br><b>' + x.held + '</b></div><div>' + L('उपस्थिति', 'Attendance') + '<br><b>' + x.att + '%</b></div><div>' + L('एक्सपोज़र', 'Exposure') + '<br><b>' + (x.expAvg === null ? '—' : x.expAvg + '%') + '</b></div>' +
         '<div>' + L('थ्योरी', 'Theory') + '<br><b>' + x.thPct + '%</b> <span class="tiny muted">' + r1(x.thA) + '/' + r1(x.thP) + 'h</span></div><div>' + L('प्रैक्टिकल', 'Practical') + '<br><b>' + x.prPct + '%</b> <span class="tiny muted">' + r1(x.prA) + '/' + r1(x.prP) + 'h</span></div><div>' + L('फ़ील्ड विज़िट', 'Field visits') + '<br><b>' + x.fv.done + '/' + x.fv.req + '</b></div></div>' +
         '<div class="tiny muted" style="margin-top:6px">' + L('विस्तृत रिपोर्ट के लिए टैप करें →', 'Tap for detailed report →') + '</div></div>';
@@ -86,13 +86,13 @@ function kpi(v, l, cls) { return '<div class="kpi ' + (cls || '') + '"><div clas
 function viewSection(id) {
   var sec = findSec(id); if (!sec) return route('#dashboard');
   var x = sectionStats(sec); if (!x) return render('<div class="alert err">' + L('पाठ्यक्रम लोड नहीं हुआ', 'Curriculum not loaded') + '</div>');
-  var t = x.lo, units = {};
-  t.order.forEach(function (lid) { var lo = t.map[lid].lo, k = lo.p + '|' + lo.u; (units[k] = units[k] || { lo: lo, ids: [] }).ids.push(lid); });
+  var t = x.lo;
   var h = '<h1>' + esc(secLabel(sec)) + '</h1><p class="small muted">' + esc(sec.sector) + ' · ' + esc(S.profile.school) + ' · ' + fmtDate(today()) + '</p>' +
     '<div class="grid2 grid-k" style="margin-bottom:12px">' + kpi(x.cov + '%', L('कुल कवरेज', 'Total coverage')) + kpi(x.covA + '%', 'Part A', 'blue') + kpi(x.covB + '%', 'Part B', 'gold') + kpi(x.practicalShare + '%', L('प्रायोगिक हिस्सा (शुरू LO)', 'Practical share (started LOs)'), x.practicalShare < R('practical_share_warn') ? 'red' : '') + '</div>' +
     '<div class="card"><h2>' + L('गति (Pace)', 'Pace') + '</h2><div class="row between"><b>' + x.status.icon + ' ' + x.status.label + '</b><span class="pill-num">' + (x.pace === null ? '—' : x.pace + '%') + '</span></div>' + bar(Math.min(100, x.pace || 0), x.status.key === 'behind' ? '' : 'blue') +
     '<table class="tbl" style="margin-top:8px">' + reqRow(L('सत्र अवधि', 'Term'), fmtDate(x.term.start) + ' → ' + fmtDate(x.term.end), '') + reqRow(L('सत्र का बीता हिस्सा', 'Term elapsed'), Math.round(x.elapsed * 100) + '%', '') +
-    reqRow(L('अब तक अपेक्षित घंटे', 'Expected hours till date'), x.expected, '') + reqRow(L('दर्ज घंटे', 'Hours logged'), r1(x.hours), '') +
+    reqRow(L('अब तक अपेक्षित घंटे', 'Expected hours till date'), x.expected, '') + reqRow(L('उपयोगी घंटे (Pace में गिने)', 'Useful hours (used for pace)'), r1(x.hours), '') +
+    reqRow(L('कुल शिक्षण घंटे', 'Total teaching hours'), r1(x.total) + (x.rev || x.extra || x.inactive ? ' (' + L('पुनरावृत्ति ', 'revision ') + r1(x.rev) + ' · ' + L('निर्धारित से अधिक ', 'over plan ') + r1(x.extra) + (x.inactive ? ' · ' + L('निष्क्रिय LO ', 'inactive LOs ') + r1(x.inactive) : '') + ')' : ''), '') +
     reqRow(L('कवरेज बनाम समय', 'Coverage vs time'), x.covVsTime === null ? '—' : x.covVsTime + '%' + (x.fast ? ' ⬆ ' + L('बहुत तेज़ – जाँचें', 'very fast – check') : ''), '') +
     reqRow(L('इस गति से पूर्णता', 'Completion at this pace'), x.eta ? fmtDate(x.eta) + (x.eta > x.term.end ? ' ⚠ ' + L('सत्र के बाद', 'after term end') : ' ✓') : '—', '') + '</table></div>' +
     '<div class="card"><h2>' + L('निर्धारित आवश्यकताएँ बनाम पूर्ण', 'Required vs completed') + '</h2><table class="tbl">' +
@@ -102,17 +102,20 @@ function viewSection(id) {
     reqRow(L('OJT / इंटर्नशिप', 'OJT / internship'), x.ojt.length ? L('हाँ', 'Yes') + ' (' + x.ojt.length + ')' : L('नहीं', 'No'), '—') +
     reqRow(L('अतिथि व्याख्यान', 'Guest lectures'), x.gl, '—') +
     reqRow(L('सत्र हुए / नहीं हुए', 'Sessions held / not held'), x.held, x.notHeld) + '</table></div>' +
-    (x.rush.length || x.drag.length ? '<div class="alert">' + (x.rush.length ? '⚡ ' + L('जल्दी पूर्ण LO (घंटे 50% से कम): ', 'Rushed LOs (hours < 50%): ') + x.rush.length + '<br>' : '') + (x.drag.length ? '🐢 ' + L('लंबे खिंचे LO (घंटे 150% से अधिक): ', 'Dragging LOs (hours > 150%): ') + x.drag.length : '') + '</div>' : '') +
+    (x.rush.length || x.drag.length ? '<div class="alert">' + (x.rush.length ? '⚡ ' + L('जल्दी पूर्ण LO (घंटे ' + R('rush_pct') + '% से कम): ', 'Rushed LOs (hours < ' + R('rush_pct') + '%): ') + x.rush.length + '<br>' : '') + (x.drag.length ? '🐢 ' + L('लंबे खिंचे LO (घंटे ' + R('drag_pct') + '% से अधिक): ', 'Dragging LOs (hours > ' + R('drag_pct') + '%): ') + x.drag.length : '') + '</div>' : '') +
     (x.next.length ? '<div class="card"><h3>' + L('अगले लंबित LO', 'Next pending LOs') + '</h3>' + x.next.map(function (lid) { return '<div class="small">○ ' + esc(loName(t.map[lid].lo)) + '</div>'; }).join('') + '</div>' : '') +
-    '<div class="card"><h2>' + L('इकाई-वार LO स्थिति', 'Unit-wise LO status') + '</h2>' +
-    Object.keys(units).map(function (k) {
-      var u = units[k], P = 0, C = 0; u.ids.forEach(function (lid) { P += t.map[lid].lo.ph; C += t.map[lid].credit; });
-      return '<details><summary>' + u.lo.p + ' · Unit ' + u.lo.u + ': ' + esc(u.lo.un) + ' <span class="small muted">(' + pct(C, P) + '%)</span></summary>' + bar(pct(C, P)) +
-        u.ids.map(function (lid) { var m = t.map[lid]; return '<div class="lo-row small"><span class="badge ' + m.state + '">' + stateLabel(m.state) + '</span> LO' + m.lo.n + ': ' + esc(LANG === 'hi' && m.lo.h ? m.lo.h : m.lo.s) + '<div class="tiny muted">' + r1(m.A) + '/' + m.lo.ph + ' h · ' + L('टिक ', 'ticked ') + Math.round(m.tickPct * 100) + '%' + (m.why.length ? ' · ' + esc(m.why.join('; ')) : '') + '</div></div>'; }).join('') + '</details>';
+    '<div class="card"><h2>' + L('इकाई-वार LO स्थिति', 'Unit-wise LO status') + '</h2><p class="tiny muted">' + L('प्रगति % = क्रेडिट ÷ निर्धारित घंटे। थ्योरी/प्रैक्टिकल % हर LO की निर्धारित सीमा तक गिने जाते हैं।', 'Progress % = credit ÷ planned hours. Theory/practical % counted up to each LO\'s planned hours.') + '</p>' +
+    x.units.map(function (u) {
+      return '<details><summary>' + u.part + ' · Unit ' + u.u + ': ' + esc(u.name) + ' <span class="badge ' + ST_NAME[u.status] + '">' + unitLabel(u.status) + '</span> <span class="small muted">(' + u.pct + '%)</span></summary>' + bar(u.pct) +
+        '<div class="tiny muted">' + L('थ्योरी ', 'Theory ') + (u.thPct === null ? '—' : u.thPct + '%') + ' · ' + L('प्रैक्टिकल ', 'Practical ') + (u.prPct === null ? '—' : u.prPct + '%') + '</div>' +
+        u.ids.map(function (lid) { var m = t.map[lid]; return '<div class="lo-row small"><span class="badge ' + m.state + '">' + stateLabel(m.state) + '</span> LO' + m.lo.n + ': ' + esc(LANG === 'hi' && m.lo.h ? m.lo.h : m.lo.s) +
+          '<div class="tiny muted">' + L('प्रगति ', 'Progress ') + m.pct + '% · ' + L('थ्योरी ', 'theory ') + r1(m.thA) + '/' + r1(m.plan.th) + ' h · ' + L('प्रैक्टिकल ', 'practical ') + r1(m.prA) + '/' + r1(m.plan.pr) + ' h' + (m.rev ? ' · ' + L('पुनरावृत्ति ', 'revision ') + r1(m.rev) + ' h' : '') +
+          (m.lo.tt.length ? ' · ' + L('टॉपिक टिक ', 'topics ticked ') + Math.round(m.tickT * 100) + '%' : '') + (m.lo.pa.length ? ' · ' + L('गतिविधि टिक ', 'activities ticked ') + Math.round(m.tickP * 100) + '%' : '') +
+          (m.why.length ? '<br>⚠ ' + esc(m.why.join('; ')) : '') + (m.full ? '<br>⏱ ' + L('निर्धारित घंटे पूरे – स्थिति "पूर्ण" चुनें?', 'Planned hours done – mark complete?') : '') + '</div></div>'; }).join('') + '</details>';
     }).join('') + '</div>' +
     '<div class="card"><h2>' + L('छात्र-वार एक्सपोज़र व उपस्थिति', 'Student exposure & attendance') + '</h2><div class="scroll-x"><table class="tbl"><tr><th>' + L('रोल', 'Roll') + '</th><th>' + L('नाम', 'Name') + '</th><th>' + L('उपस्थिति', 'Att.') + '</th><th>' + L('एक्सपोज़र', 'Exposure') + '</th><th>' + L('छूटे LO', 'Missed') + '</th></tr>' +
     x.students.map(function (s) { return '<tr' + (s.remedial ? ' style="background:rgba(126,27,30,.08)"' : '') + '><td>' + esc(s.s.roll) + '</td><td>' + esc(s.s.name) + (s.remedial ? ' <span class="badge void">' + L('उपचारात्मक', 'Remedial') + '</span>' : '') + '</td><td>' + s.att + '%</td><td>' + (s.exp === null ? '—' : s.exp + '%') + '</td><td>' + (s.missed.length ? '<a href="#" data-missed="' + s.s.id + '">' + s.missed.length + '</a>' : '0') + '</td></tr>'; }).join('') + '</table></div>' +
-    '<p class="tiny muted">' + L('उपचारात्मक: एक्सपोज़र 65% से कम या लगातार 3+ LO छूटे।', 'Remedial: exposure below 65% or 3+ consecutive LOs missed.') + '</p></div>' +
+    '<p class="tiny muted">' + L('उपचारात्मक: एक्सपोज़र ' + R('remedial_exposure_pct') + '% से कम या लगातार ' + R('remedial_consecutive') + '+ LO छूटे।', 'Remedial: exposure below ' + R('remedial_exposure_pct') + '% or ' + R('remedial_consecutive') + '+ consecutive LOs missed.') + '</p></div>' +
     '<div class="btns no-print"><button class="btn ghost" id="sShare">WhatsApp</button><button class="btn ghost" id="sPrint">' + L('PDF / प्रिंट', 'PDF / Print') + '</button><button class="btn ghost" id="sCsv">Excel (CSV)</button></div>';
   render(h);
   $$('[data-missed]').forEach(function (a) {
@@ -124,8 +127,8 @@ function viewSection(id) {
   $('#sPrint').onclick = function () { $$('details').forEach(function (d) { d.open = true; }); window.print(); };
   $('#sShare').onclick = function () { shareText(secLabel(sec) + ' – ' + S.profile.school + '\n' + L('कवरेज ', 'Coverage ') + x.cov + '% (A ' + x.covA + '%, B ' + x.covB + '%)\n' + L('थ्योरी ', 'Theory ') + r1(x.thA) + '/' + r1(x.thP) + 'h, ' + L('प्रैक्टिकल ', 'Practical ') + r1(x.prA) + '/' + r1(x.prP) + 'h\n' + L('उपस्थिति ', 'Attendance ') + x.att + '%, ' + L('एक्सपोज़र ', 'Exposure ') + (x.expAvg || 0) + '%\n' + L('फ़ील्ड विज़िट ', 'Field visits ') + x.fv.done + '/' + x.fv.req + ', ' + L('उपचारात्मक छात्र ', 'Remedial students ') + x.remedial); };
   $('#sCsv').onclick = function () {
-    var rows = [['LO_ID', 'Part', 'Unit', 'Unit name', 'LO no', 'Learning outcome', 'Planned hrs', 'Hours logged', 'Status', 'Credit hrs', 'Ticked %']];
-    t.order.forEach(function (lid) { var m = t.map[lid]; rows.push([lid, m.lo.p, m.lo.u, m.lo.un, m.lo.n, m.lo.s, m.lo.ph, r1(m.A), m.state, r1(m.credit), Math.round(m.tickPct * 100)]); });
+    var rows = [['LO_ID', 'Part', 'Unit', 'Unit name', 'LO no', 'Learning outcome', 'Planned hrs', 'Planned theory', 'Planned practical', 'Hours logged', 'Theory hrs', 'Practical hrs', 'Revision hrs', 'Progress %', 'Status', 'Why unverified', 'Topics ticked %', 'Activities ticked %']];
+    t.order.forEach(function (lid) { var m = t.map[lid]; rows.push([lid, m.lo.p, m.lo.u, m.lo.un, m.lo.n, m.lo.s, m.plan.ph, r1(m.plan.th), r1(m.plan.pr), r1(m.A), r1(m.thA), r1(m.prA), r1(m.rev), m.pct, stateLabel(m.state), m.why.join('; '), Math.round(m.tickT * 100), Math.round(m.tickP * 100)]); });
     rows.push([]); rows.push(['KP Student ID', 'Roll', 'Name', 'Attendance %', 'Exposure %', 'Missed LOs', 'Remedial']);
     x.students.forEach(function (s) { rows.push([s.s.id, s.s.roll, s.s.name, s.att, s.exp, s.missed.length, s.remedial ? 'Yes' : 'No']); });
     downloadFile('KP_' + sec.cls + sec.sec + '_' + sec.jr + '_' + today() + '.csv', toCSV(rows), 'text/csv');
@@ -178,6 +181,7 @@ function viewForm(id) {
     if (f.held) {
       r(L('पीरियड × मिनट', 'Periods × min'), f.periods + ' × ' + f.mpp + ' = ' + f.hours + ' h');
       r(L('सत्र का प्रकार', 'Session type'), esc(f.stype));
+      if (f.split && f.stype !== 'Revision') r(L('पीरियड बँटवारा', 'Periods split'), f.los.map(function (lid) { var sp = f.split[lid] || {}; var lo = sec && loById(sec, lid); return esc(lo ? lo.p + '-' + lo.u + '.' + lo.n : lid) + ': ' + L('थ्योरी ', 'theory ') + (sp.th || 0) + ' · ' + L('प्रैक्टिकल ', 'practical ') + (sp.pr || 0); }).join('<br>'));
       f.los.forEach(function (lid) { var lo = sec && loById(sec, lid); r('LO', esc(loName(lo)) + ' <span class="badge">' + esc(f.loStatus[lid]) + '</span><div class="tiny muted">' + f.ticks.filter(function (t) { return t.indexOf(lid + '|') === 0; }).length + L(' टॉपिक/गतिविधि टिक', ' topics/activities ticked') + '</div>'); });
       r(L('उपस्थिति', 'Attendance'), f.present + ' / ' + f.enrolled);
       if (f.absent && f.absent.length) r(L('अनुपस्थित', 'Absent'), f.absent.map(function (sid) { var s = S.students.filter(function (x) { return x.id === sid; })[0]; return esc(s ? s.roll + ' ' + s.name : sid); }).join(', '));
@@ -290,7 +294,7 @@ function viewSettings() {
     '<li>' + L('हर दिन स्कूल पहुँचकर पहले Check-in करें, फिर हर सेक्शन का दैनिक सत्र भरें। सत्र न हुआ हो तो "नहीं" चुनकर कारण दें।', 'Check in daily on arrival, then fill the daily session for each section. If not held, choose "No" and give a reason.') + '</li>' +
     '<li>' + L('LO तभी "सत्यापित-पूर्ण" गिना जाएगा जब: आपने पूर्ण चिह्नित किया हो, निर्धारित घंटों के 50% से अधिक हुए हों, प्रायोगिक LO में फ़ोटो सहित प्रायोगिक सत्र हुआ हो, और 60% टॉपिक/गतिविधियाँ टिक हों।', 'An LO counts as verified-complete when: you marked it complete, more than 50% of planned hours are logged, a practical session with photo exists for practical LOs, and 60% of topics/activities are ticked.') + '</li>' +
     '<li>' + L('बिना इंटरनेट भी सब कुछ भरा जा सकता है; नेट आते ही अपने-आप sync होगा। ऊपर ↻ पर संख्या बाकी रिकॉर्ड दिखाती है।', 'Everything works offline; it syncs automatically when online. The number on ↻ shows pending records.') + '</li></ul></div>' +
-    '<div class="card"><h2>' + L('ऐप के बारे में', 'About') + '</h2><p class="small">' + L('कौशल प्रगति – पायलट संस्करण ', 'Kaushal Pragati – pilot version ') + CFG.APP_VERSION + '<br>' + L('पाठ्यक्रम: ', 'Curriculum: ') + activeJobroles().length + L(' जॉब रोल', ' job roles') + '<br>' + L('पाठ्यक्रम संस्करण: ', 'Curriculum version: ') + verLabel(S.curVer) + '<br>' + L('नियम संस्करण: ', 'Rules version: ') + verLabel(S.rulesVer) + '</p><button class="btn ghost sm" id="setBoot">↻ ' + L('नियम व पाठ्यक्रम अभी लाएँ', 'Fetch rules & curriculum now') + '</button></div>' +
+    '<div class="card"><h2>' + L('ऐप के बारे में', 'About') + '</h2><p class="small">' + L('कौशल प्रगति – पायलट संस्करण ', 'Kaushal Pragati – pilot version ') + CFG.APP_VERSION + '<br>' + L('पाठ्यक्रम: ', 'Curriculum: ') + activeJobroles().length + L(' जॉब रोल', ' job roles') + '<br>' + L('पाठ्यक्रम संस्करण: ', 'Curriculum version: ') + verLabel(S.curVer) + '<br>' + L('नियम संस्करण: ', 'Rules version: ') + verLabel(S.rulesVer) + '</p><button class="btn ghost sm" id="setBoot">↻ ' + L('नियम व पाठ्यक्रम अभी लाएँ', 'Fetch rules & curriculum now') + '</button> <button class="btn ghost sm" id="setResend">⇪ ' + L('सारा डेटा दोबारा भेजें', 'Send all data again') + '</button></div>' +
     '<button class="btn red block" id="setOut">⎋ ' + L('लॉगआउट', 'Log out') + '</button>');
   $$('#setLang button').forEach(function (b) { b.onclick = function () { setLang(b.dataset.v); viewSettings(); }; });
   $$('#setTheme button').forEach(function (b) { b.onclick = function () { setTheme(b.dataset.v); viewSettings(); }; });
@@ -298,6 +302,12 @@ function viewSettings() {
   $('#setNotif').onclick = function () { if (!('Notification' in window)) return toast(L('यह फ़ोन सूचना सपोर्ट नहीं करता', 'Notifications not supported')); Notification.requestPermission().then(function () { viewSettings(); }); };
   $('#setSync').onclick = function () { syncNow(true).then(function () { if (location.hash === '#settings') viewSettings(); }); };
   $('#setOut').onclick = logout;
+  var rs = $('#setResend'); if (rs) rs.onclick = function () {
+    if (!needOnline(L('इसके लिए इंटरनेट चाहिए', 'Internet needed'))) return;
+    confirmBox(L('सारा डेटा दोबारा भेजें?', 'Send all data again?'), '<p class="small">' + L('प्रोफ़ाइल, सेक्शन, छात्र, लैब/उपकरण और सभी भेजी गई एंट्री सर्वर पर दोबारा भेजी जाएँगी। सर्वर पर कुछ दोहराया नहीं जाता – वही पंक्तियाँ अपडेट होती हैं। इसमें कुछ मिनट लग सकते हैं।', 'Profile, sections, students, lab/equipment and all sent entries go to the server again. Nothing is duplicated – the same rows are updated. This can take a few minutes.') + '</p>', L('भेजें', 'Send'), 'teal').then(function (ok) {
+      if (!ok) return; checkInventory(true, true).then(function (n) { toast(n + L(' आइटम भेजने के लिए कतार में ✓', ' items queued to send ✓')); syncNow(true); });
+    });
+  };
   var sb = $('#setBoot'); if (sb) sb.onclick = function () { if (!needOnline(L('इसके लिए इंटरनेट चाहिए', 'Internet needed'))) return; S.cur = {}; DB.clear('cur').then(function () { return bootstrap({ forceCur: true }); }).then(function () { return ensureAllCurricula(); }).then(function () { toast(L('नियम व पाठ्यक्रम अपडेट ✓', 'Rules & curriculum updated ✓')); viewSettings(); }); };
   $('#setBackup').onclick = function () { var data = { app: 'Kaushal Pragati', version: CFG.APP_VERSION, exported: new Date().toISOString(), user: S.user.uid, profile: S.profile, sections: S.sections, students: S.students, equipment: S.equipment, checkins: S.checkins, forms: S.forms, outbox: S.outbox.length }; downloadFile('KP_backup_' + S.user.uid + '_' + today() + '.json', JSON.stringify(data), 'application/json'); };
   var rs = $('#setRestore'); if (rs) rs.onclick = function () { if (!needOnline(L('इसके लिए इंटरनेट चाहिए', 'Internet needed'))) return; confirmBox(L('सर्वर से डेटा लाएँ?', 'Restore from server?'), '<p class="small">' + L('सर्वर पर सहेजा गया आपका डेटा इस फ़ोन में जोड़ा/अपडेट किया जाएगा। जो रिकॉर्ड अभी sync नहीं हुए, वे सुरक्षित रहेंगे।', 'Your data saved on the server will be added/updated on this device. Unsynced records stay safe.') + '</p>', L('हाँ', 'Yes')).then(function (ok) { if (ok) restoreFromServer(false).then(viewSettings); }); };
@@ -347,7 +357,7 @@ window.queueSummary = function () {
       return { secId: x.sec.id, udise: x.sec.udise, jrName: x.sec.jrName, cls: x.sec.cls, sec: x.sec.sec, at: new Date().toISOString(), appVersion: CFG.APP_VERSION,
         cov: x.cov, covA: x.covA, covB: x.covB, thA: r1(x.thA), thP: r1(x.thP), prA: r1(x.prA), prP: r1(x.prP), hours: r1(x.hours), expected: x.expected, pace: x.pace, status: x.status.key,
         held: x.held, sessions: x.sessions, voids: x.voids, pending: x.pendingSync, att: x.att, exp: x.expAvg, remedial: x.remedial,
-        loV: x.counts.verified, loC: x.counts.claimed, loS: x.counts.started, loN: x.counts.not };
+        loV: x.counts.verified, loC: x.counts.claimed, loG: x.counts.going, loS: x.counts.started, loN: x.counts.not, total: r1(x.total), rev: r1(x.rev), engine: 2 };
     });
     if (!rows.length) return;
     S.outbox.filter(function (o) { return o.kind === 'master' && o.mkind === 'summary'; }).forEach(function (o) { S.outbox = S.outbox.filter(function (x) { return x !== o; }); DB.del('outbox', o.id); });
@@ -381,3 +391,5 @@ function viewComments() {
     };
   });
 }
+
+function unitLabel(st) { return { v: L('पूर्ण – सत्यापित', 'Completed – verified'), c: L('पूर्ण (असत्यापित LO सहित)', 'Completed (with unverified LOs)'), g: L('जारी', 'Going'), s: L('शुरू हुआ', 'Started'), n: L('शुरू नहीं', 'Not started') }[st]; }

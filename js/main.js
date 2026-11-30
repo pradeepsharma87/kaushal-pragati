@@ -50,7 +50,7 @@ function start() {
     LOGGED_IN = !!(sess && S.user);
     updateTopbar();
     if (LOGGED_IN && pinEnabled()) { render('<div class="splash">🔒</div>'); showPinLock(handleRoute); } else handleRoute();
-    if (LOGGED_IN) { bootstrap().catch(function () {}).then(function () { return ensureAllCurricula(); }).catch(function () {}); fetchComments(); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); }
+    if (LOGGED_IN) { bootstrap().catch(function () {}).then(function () { return ensureAllCurricula(); }).catch(function () {}); fetchComments(); setTimeout(function () { checkInventory(true); }, 8000); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); }
   }).catch(function (e) {
     render('<div class="alert err">' + L('ऐप शुरू नहीं हो सका: ', 'App could not start: ') + esc(e && e.message) + '<br>' + L('पहली बार ऐप खोलने के लिए इंटरनेट आवश्यक है।', 'Internet is needed to open the app the first time.') + '</div>');
   });

@@ -28,66 +28,43 @@ function activitiesOf(sec, atype) {
 function losOf(sec) { var c = S.cur[sec.jr]; return c ? c.los.filter(function (l) { return l.c === Number(sec.cls) && l.active !== false; }) : []; }
 function eventsOf(sec) { var c = S.cur[sec.jr]; return c ? c.events.filter(function (e) { return e.c === Number(sec.cls); }) : []; }
 
+/* rules as a plain object for the shared engine (engine.js) */
+function ruleObj() { var o = {}; Object.keys(RULE_DEFAULTS).forEach(function (k) { o[k] = R(k); }); return o; }
+var ST_NAME = { v: 'verified', c: 'claimed', g: 'going', s: 'started', n: 'not' };
+function whyLabels(w) {
+  return (w || '').split('').map(function (c) {
+    return { h: L('कुल घंटे निर्धारित के ' + R('verify_hours_pct') + '% से कम', 'Total hours below ' + R('verify_hours_pct') + '% of planned'),
+      x: L('प्रैक्टिकल घंटे निर्धारित प्रैक्टिकल के ' + R('verify_practical_pct') + '% से कम', 'Practical hours below ' + R('verify_practical_pct') + '% of planned practical'),
+      p: L('फ़ोटो सहित प्रायोगिक सत्र नहीं', 'No practical session with photo'),
+      t: L('थ्योरी टॉपिक ' + R('verify_tick_pct') + '% से कम टिक', 'Theory topics ticked below ' + R('verify_tick_pct') + '%'),
+      q: L('प्रायोगिक गतिविधियाँ ' + R('verify_tick_pct') + '% से कम टिक', 'Practical activities ticked below ' + R('verify_tick_pct') + '%') }[c];
+  });
+}
 /* LO-level status for one section. extra = an unsaved session to include (for warnings) */
 function loTable(sec, exceptId, extra) {
-  var m = {}, order = [];
-  losOf(sec).forEach(function (lo) { m[lo.id] = { lo: lo, A: 0, n: 0, ticks: {}, prac: false, claimed: false, firstDate: null, present: {}, theoryStreak: 0 }; order.push(lo.id); });
   var list = sessionsOf(sec, exceptId); if (extra) list = list.concat([extra]);
-  list.forEach(function (f) {
-    if (!f.held || !f.los || !f.los.length) return;
-    var share = num(f.hours) / f.los.length;
-    var roster = rosterOn(sec, f.date), absent = {}; (f.absent || []).forEach(function (id) { absent[id] = 1; });
-    f.los.forEach(function (id) {
-      var x = m[id]; if (!x) return;
-      x.A += share; x.n++; x.lastDate = f.date; if (!x.firstDate) x.firstDate = f.date;
-      (f.ticks || []).forEach(function (t) { if (t.indexOf(id + '|') === 0) x.ticks[t] = 1; });
-      if ((f.stype === 'Practical' || f.stype === 'Mixed') && f.photo) x.prac = true;
-      x.theoryStreak = f.stype === 'Theory' ? x.theoryStreak + 1 : 0;
-      var st = f.loStatus && f.loStatus[id]; if (st === 'Completed') x.claimed = true; x.lastStatus = st || x.lastStatus;
-      roster.forEach(function (s) { if (!absent[s.id]) x.present[s.id] = 1; });
-    });
+  var eng = kpLoEngine(losOf(sec), list, ruleObj(), function (d) { return rosterOn(sec, d); });
+  eng.order.forEach(function (id) {
+    var x = eng.map[id];
+    x.state = ST_NAME[x.st]; x.firstDate = x.first || null; x.tickPct = (x.tickT + x.tickP) / 2; x.whyCodes = x.why; x.why = whyLabels(x.why);
   });
-  order.forEach(function (id) {
-    var x = m[id], lo = x.lo, P = lo.ph || 0, totalItems = lo.tt.length + lo.pa.length, ticked = Object.keys(x.ticks).length;
-    x.tickPct = totalItems ? ticked / totalItems : 1;
-    var vh = R('verify_hours_pct') / 100, vt = R('verify_tick_pct') / 100;
-    x.verified = x.claimed && x.A >= vh * P && (!lo.pr || !R('verify_photo_required') || x.prac) && x.tickPct >= vt;
-    x.state = x.verified ? 'verified' : x.claimed ? 'claimed' : x.n ? 'started' : 'not';
-    x.credit = x.verified ? P : Math.min(x.A, R('credit_cap_pct') / 100 * P);
-    x.ratio = P ? x.A / P : 0;
-    x.rush = x.claimed && x.ratio < R('rush_pct') / 100; x.drag = x.ratio > R('drag_pct') / 100;
-    x.why = [];
-    if (x.claimed && !x.verified) {
-      if (x.A < vh * P) x.why.push(L('घंटे निर्धारित के ' + R('verify_hours_pct') + '% से कम', 'Hours below ' + R('verify_hours_pct') + '% of planned'));
-      if (lo.pr && R('verify_photo_required') && !x.prac) x.why.push(L('फ़ोटो सहित प्रायोगिक सत्र नहीं', 'No practical session with photo'));
-      if (x.tickPct < vt) x.why.push(L(R('verify_tick_pct') + '% से कम टॉपिक/गतिविधियाँ टिक', 'Less than ' + R('verify_tick_pct') + '% topics/activities ticked'));
-    }
-  });
-  return { map: m, order: order };
+  return eng;
 }
 
 function stateLabel(st) {
-  return { verified: L('सत्यापित-पूर्ण', 'Verified-complete'), claimed: L('दावा-पूर्ण', 'Claimed-complete'), started: L('जारी', 'In progress'), not: L('शुरू नहीं', 'Not started') }[st];
+  return { verified: L('पूर्ण – सत्यापित', 'Completed – verified'), claimed: L('पूर्ण – असत्यापित', 'Completed – unverified'), going: L('जारी', 'Going'), started: L('शुरू हुआ', 'Started'), not: L('शुरू नहीं', 'Not started') }[st];
 }
 
 function sectionStats(sec) {
   if (!S.cur[sec.jr]) return null;
-  var t = loTable(sec), o = { sec: sec, lo: t, A: { P: 0, C: 0 }, B: { P: 0, C: 0 }, thP: 0, prP: 0, thA: 0, prA: 0, prPlanStarted: 0 };
-  t.order.forEach(function (id) {
-    var x = t.map[id], part = x.lo.p === 'A' ? o.A : o.B;
-    part.P += x.lo.ph; part.C += x.credit;
-    o.thP += x.lo.th || 0; o.prP += x.lo.prh || 0;
-    if (x.n) o.prPlanStarted += x.lo.prh || 0;
-  });
+  var t = loTable(sec), core = kpSectionCore(t);
+  var o = { sec: sec, lo: t, core: core, A: { P: core.PA, C: core.CA }, B: { P: core.PB, C: core.CB }, thP: core.thP, prP: core.prP, thA: core.thU, prA: core.prU, thRaw: core.thA, prRaw: core.prA, rev: core.rev, extra: core.extra, inactive: core.inactive, total: core.total };
   var ses = sessionsOf(sec), held = ses.filter(function (f) { return f.held; });
   o.sessions = ses.length; o.held = held.length; o.notHeld = ses.length - held.length;
   var presentMarks = 0, possible = 0;
-  held.forEach(function (f) {
-    var h = num(f.hours);
-    if (f.stype === 'Practical') o.prA += h; else if (f.stype === 'Mixed') { o.prA += h / 2; o.thA += h / 2; } else o.thA += h;
-    presentMarks += num(f.present); possible += num(f.enrolled);
-  });
-  o.hours = o.thA + o.prA;
+  held.forEach(function (f) { presentMarks += num(f.present); possible += num(f.enrolled); });
+  o.hours = core.useful;                                     // useful hours: each LO counted up to its planned hours, no revision
+  o.prPlanStarted = 0; t.order.forEach(function (id) { if (t.map[id].n) o.prPlanStarted += t.map[id].plan.pr; });
   o.cov = pct(o.A.C + o.B.C, o.A.P + o.B.P); o.covA = pct(o.A.C, o.A.P); o.covB = pct(o.B.C, o.B.P);
   o.practicalShare = pct(o.prA, o.prPlanStarted);
   o.att = pct(presentMarks, possible);
@@ -103,10 +80,10 @@ function sectionStats(sec) {
   o.gl = acts.filter(function (a) { return a.atype === 'guest'; }).length;
   // students: exposure, attendance, remedial
   var taught = t.order.filter(function (id) { return t.map[id].n > 0; }).sort(function (a, b) { return (t.map[a].firstDate || '') < (t.map[b].firstDate || '') ? -1 : 1; });
-  var denom = taught.reduce(function (s, id) { return s + t.map[id].lo.ph; }, 0);
+  var denom = taught.reduce(function (s, id) { return s + t.map[id].plan.ph; }, 0);
   o.students = activeStudents(sec).map(function (s) {
     var got = 0, missed = [], run = 0, maxRun = 0;
-    taught.forEach(function (id) { var x = t.map[id]; if (x.present[s.id]) { got += x.lo.ph; run = 0; } else { missed.push(id); run++; maxRun = Math.max(maxRun, run); } });
+    taught.forEach(function (id) { var x = t.map[id]; if (x.present[s.id]) { got += x.plan.ph; run = 0; } else { missed.push(id); run++; maxRun = Math.max(maxRun, run); } });
     var heldFor = held.filter(function (f) { return (!s.joined || s.joined <= f.date); }), pres = heldFor.filter(function (f) { return (f.absent || []).indexOf(s.id) < 0; }).length;
     var exp = denom ? pct(got, denom) : null;
     return { s: s, exp: exp, att: pct(pres, heldFor.length), sessions: heldFor.length, missed: missed, remedial: denom > 0 && (exp < R('remedial_exposure_pct') || maxRun >= R('remedial_consecutive')) };
@@ -116,7 +93,8 @@ function sectionStats(sec) {
   o.remedial = o.students.filter(function (x) { return x.remedial; }).length;
   o.rush = t.order.filter(function (id) { return t.map[id].rush; }); o.drag = t.order.filter(function (id) { return t.map[id].drag; });
   o.next = t.order.filter(function (id) { return t.map[id].state === 'not'; }).slice(0, 3);
-  o.counts = { verified: 0, claimed: 0, started: 0, not: 0 }; t.order.forEach(function (id) { o.counts[t.map[id].state]++; });
+  o.counts = { verified: 0, claimed: 0, going: 0, started: 0, not: 0 }; t.order.forEach(function (id) { o.counts[t.map[id].state]++; });
+  o.full = t.order.filter(function (id) { return t.map[id].full; }); o.units = kpUnits(t);
   // completion % of theory / practical hours, and pace against the term
   o.thPct = pct(o.thA, o.thP); o.prPct = pct(o.prA, o.prP);
   o.P = o.A.P + o.B.P;

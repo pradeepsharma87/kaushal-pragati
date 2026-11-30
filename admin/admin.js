@@ -98,7 +98,7 @@ function tabRules() {
       $('#prev').innerHTML = '<div class="card"><p class="muted">गणना हो रही है…</p></div>';
       api('adminPreviewRules', { values: edits }).then(function (p) {
         if (!p.ok) return fail(p);
-        var rows = [['सत्यापित-पूर्ण LO', 'loVerified'], ['दावा-पूर्ण, असत्यापित LO', 'loClaimed'], ['जारी LO', 'loStarted'], ['🟢 समय पर सेक्शन', 'ok'], ['🟡 थोड़ा पीछे', 'slow'], ['🔴 बहुत पीछे', 'behind'], ['उपचारात्मक छात्र', 'remedial'], ['कुल कवरेज %', 'coverage'], ['कुल Pace %', 'pace']];
+        var rows = [['पूर्ण – सत्यापित LO', 'loVerified'], ['पूर्ण – असत्यापित LO', 'loClaimed'], ['जारी LO', 'loGoing'], ['शुरू हुए LO', 'loStarted'], ['शुरू नहीं LO', 'loNot'], ['🟢 समय पर सेक्शन', 'ok'], ['🟡 थोड़ा पीछे', 'slow'], ['🔴 बहुत पीछे', 'behind'], ['उपचारात्मक छात्र', 'remedial'], ['कुल कवरेज %', 'coverage'], ['कुल Pace %', 'pace']];
         var moved = Object.keys(p.after.bySec).filter(function (k) { return p.after.bySec[k] !== p.before.bySec[k]; }).length;
         $('#prev').innerHTML = '<div class="card"><h2>असर (पूरे डेटा पर – ' + p.after.sections + ' सेक्शन)</h2><table class="tbl"><tr><th>आँकड़ा</th><th>अभी</th><th>बदलाव के बाद</th><th>अंतर</th></tr>' +
           rows.map(function (x) { var b = p.before[x[1]], a = p.after[x[1]], d = (a === null || b === null) ? '' : Math.round((a - b) * 10) / 10; return '<tr><td>' + x[0] + '</td><td>' + (b === null ? '—' : b) + '</td><td><b>' + (a === null ? '—' : a) + '</b></td><td class="' + (d > 0 ? 'diff-up' : d < 0 ? 'diff-down' : '') + '">' + (d === '' || d === 0 ? '' : (d > 0 ? '+' : '') + d) + '</td></tr>'; }).join('') +
@@ -166,8 +166,9 @@ function loadRole() {
   }).catch(function (e) { toast(e.message); });
 }
 function drawRole() {
-  var j = A.role, c = A.cur, f = A.curFilter || { cls: '', part: '', q: '' };
-  var los = c.los.filter(function (l) { return (!f.cls || l.c === Number(f.cls)) && (!f.part || l.p === f.part) && (!f.q || (l.s + ' ' + l.h + ' ' + l.id + ' ' + l.un).toLowerCase().indexOf(f.q.toLowerCase()) >= 0); });
+  var j = A.role, c = A.cur, f = A.curFilter || { cls: '', part: '', q: '', chk: '' };
+  var nIss = c.los.filter(function (l) { return l.active !== false && loIssues(l).length; }).length;
+  var los = c.los.filter(function (l) { return (!f.cls || l.c === Number(f.cls)) && (!f.part || l.p === f.part) && (!f.chk || loIssues(l).some(function (x) { return x[0] === f.chk || f.chk === 'any'; })) && (!f.q || (l.s + ' ' + l.h + ' ' + l.id + ' ' + l.un).toLowerCase().indexOf(f.q.toLowerCase()) >= 0); });
   var sumP = 0; los.forEach(function (l) { if (l.active !== false) sumP += l.ph; });
   $('#cBody').innerHTML = '<div class="card"><div class="row between wrap"><div><h2 style="margin:0">' + esc(j.name) + '</h2><div class="small muted">' + esc(j.sector) + ' · ' + esc(j.qp) + ' · कक्षा ' + esc(j.classes.join(', ')) + ' · ' + esc(j.year) + (j.active ? '' : ' · <b style="color:var(--red)">निष्क्रिय</b>') + '</div></div><div class="row"><button class="btn ghost sm" id="cEditRole">✎ जॉब रोल</button><button class="btn ghost sm" id="cReload">↻</button></div></div>' +
     '<div class="anav" style="margin-top:10px">' + [['lo', 'LO (' + c.los.length + ')'], ['ev', 'गतिविधियाँ (' + c.events.length + ')'], ['eq', 'उपकरण (' + c.equipment.length + ')']].map(function (t) { return '<button data-ct="' + t[0] + '" class="' + (A.curTab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div id="cTab"></div></div>';
@@ -176,12 +177,13 @@ function drawRole() {
   $$('[data-ct]').forEach(function (b) { b.onclick = function () { A.curTab = b.dataset.ct; drawRole(); }; });
   var t = $('#cTab');
   if (A.curTab === 'lo') {
-    t.innerHTML = '<div class="row wrap"><select id="fC" style="max-width:130px"><option value="">सभी कक्षा</option>' + j.classes.map(function (x) { return opt(x, 'कक्षा ' + x, f.cls); }).join('') + '</select><select id="fP" style="max-width:130px"><option value="">दोनों भाग</option>' + opt('A', 'Part A', f.part) + opt('B', 'Part B', f.part) + '</select><input id="fQ" class="grow" placeholder="खोजें…" value="' + esc(f.q) + '"><button class="btn teal sm" id="cNewLo">+ नया LO</button></div>' +
+    t.innerHTML = '<div class="row wrap"><select id="fC" style="max-width:130px"><option value="">सभी कक्षा</option>' + j.classes.map(function (x) { return opt(x, 'कक्षा ' + x, f.cls); }).join('') + '</select><select id="fP" style="max-width:130px"><option value="">दोनों भाग</option>' + opt('A', 'Part A', f.part) + opt('B', 'Part B', f.part) + '</select><select id="fK" style="max-width:240px">' + opt('', 'डेटा जाँच: सभी LO', f.chk) + opt('any', '⚠ कोई भी कमी (' + nIss + ')', f.chk) + Object.keys(ISSUE).map(function (k) { return opt(k, '⚠ ' + ISSUE[k], f.chk); }).join('') + '</select><input id="fQ" class="grow" placeholder="खोजें…" value="' + esc(f.q) + '"><button class="btn teal sm" id="cNewLo">+ नया LO</button></div>' +
       '<p class="tiny muted">' + los.length + ' LO · सक्रिय LO के निर्धारित घंटे: ' + Math.round(sumP * 10) / 10 + '</p><div class="scroll-x"><table class="tbl"><tr><th>LO_ID</th><th>कक्षा</th><th>भाग</th><th>इकाई</th><th>LO</th><th>Learning outcome</th><th>घंटे (कुल/थ्यो/प्रै)</th><th>प्रायो.</th><th>टॉपिक/गति.</th><th>सक्रिय</th><th></th></tr>' +
-      los.map(function (l) { return '<tr style="' + (l.active === false ? 'opacity:.5' : '') + '"><td class="tiny">' + esc(l.id) + '</td><td>' + l.c + '</td><td>' + l.p + '</td><td>' + l.u + '</td><td>' + l.n + '</td><td class="small">' + esc(l.s) + (l.h ? '<div class="tiny muted">' + esc(l.h) + '</div>' : '') + '</td><td>' + l.ph + ' / ' + l.th + ' / ' + l.prh + '</td><td>' + (l.pr ? 'हाँ' : 'नहीं') + '</td><td>' + l.tt.length + ' / ' + l.pa.length + '</td><td>' + (l.active === false ? 'नहीं' : 'हाँ') + '</td><td><button class="btn ghost sm" data-lo="' + esc(l.id) + '">✎</button></td></tr>'; }).join('') + '</table></div>';
+      los.map(function (l) { return '<tr style="' + (l.active === false ? 'opacity:.5' : '') + '"><td class="tiny">' + esc(l.id) + '</td><td>' + l.c + '</td><td>' + l.p + '</td><td>' + l.u + '</td><td>' + l.n + '</td><td class="small">' + esc(l.s) + (l.h ? '<div class="tiny muted">' + esc(l.h) + '</div>' : '') + '</td><td>' + l.ph + ' / ' + l.th + ' / ' + l.prh + '</td><td>' + (l.pr ? 'हाँ' : 'नहीं') + '</td><td>' + l.tt.length + ' / ' + l.pa.length + (loIssues(l).length ? '<div class="tiny" style="color:var(--red)">⚠ ' + loIssues(l).map(function (x) { return x[1]; }).join('; ') + '</div>' : '') + '</td><td>' + (l.active === false ? 'नहीं' : 'हाँ') + '</td><td><button class="btn ghost sm" data-lo="' + esc(l.id) + '">✎</button></td></tr>'; }).join('') + '</table></div>';
     $('#fC').onchange = function () { f.cls = this.value; A.curFilter = f; drawRole(); };
     $('#fP').onchange = function () { f.part = this.value; A.curFilter = f; drawRole(); };
     $('#fQ').onchange = function () { f.q = this.value; A.curFilter = f; drawRole(); };
+    $('#fK').onchange = function () { f.chk = this.value; A.curFilter = f; drawRole(); };
     $('#cNewLo').onclick = function () { loModal(null); };
     $$('[data-lo]').forEach(function (b) { b.onclick = function () { loModal(c.los.filter(function (l) { return l.id === b.dataset.lo; })[0]); }; });
   } else if (A.curTab === 'ev') {
@@ -349,3 +351,15 @@ function tabMe() {
   if (A.user) api('adminMe').then(function (r) { if (r.ok) { A.user = r.user; start(); } else viewLogin(); }).catch(function () { viewLogin(); });
   else viewLogin();
 })();
+
+/* curriculum data check (same fallback as the calculation engine) */
+var ISSUE = { hrs: 'थ्योरी + प्रैक्टिकल घंटे ≠ कुल घंटे', split0: 'थ्योरी/प्रैक्टिकल घंटे खाली', prflag: '"प्रायोगिक" पर प्रैक्टिकल घंटे 0', noPa: 'प्रैक्टिकल घंटे हैं, गतिविधि नहीं', noTt: 'थ्योरी घंटे हैं, टॉपिक नहीं', none: 'टॉपिक व गतिविधि दोनों नहीं' };
+function loIssues(l) {
+  var o = [], s = (Number(l.th) || 0) + (Number(l.prh) || 0);
+  if (s <= 0.05) o.push(['split0', ISSUE.split0 + (l.pr ? ' (गणना में 50-50 माना)' : ' (गणना में पूरा थ्योरी माना)')]);
+  else if (Math.abs(s - l.ph) > 0.05) o.push(['hrs', ISSUE.hrs + ' (गणना में अनुपात से)']);
+  if (l.pr && !(Number(l.prh) > 0) && s > 0.05) o.push(['prflag', ISSUE.prflag]);
+  if (!l.tt.length && !l.pa.length) o.push(['none', ISSUE.none + ' (VT को "कार्य किया" टिक दिखता है)']);
+  else { if (Number(l.prh) > 0 && !l.pa.length) o.push(['noPa', ISSUE.noPa]); if (Number(l.th) > 0 && !l.tt.length) o.push(['noTt', ISSUE.noTt]); }
+  return o;
+}

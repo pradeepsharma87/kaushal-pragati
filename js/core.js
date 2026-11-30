@@ -5,9 +5,9 @@ var $ = function (s, r) { return (r || document).querySelector(s); };
 var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
 /* ---------- rules (set by the Admin app; these are only the defaults) ---------- */
-var RULE_DEFAULTS = { verify_hours_pct: 50, verify_tick_pct: 60, verify_photo_required: true, credit_cap_pct: 80, pace_green: 90, pace_amber: 70, fast_pct: 130, rush_pct: 50, drag_pct: 150,
+var RULE_DEFAULTS = { verify_hours_pct: 50, verify_tick_pct: 60, verify_photo_required: true, verify_practical_pct: 50, credit_cap_pct: 80, pace_green: 90, pace_amber: 70, fast_pct: 130, rush_pct: 50, drag_pct: 150,
   practical_share_warn: 35, remedial_exposure_pct: 65, remedial_consecutive: 3, attendance_warn_pct: 50, age_tolerance: 2, backdate_days: 2, activity_backdate_days: 2, ojt_backdate_days: 90,
-  late_hour: 18, max_lo_per_session: 2, w4_theory_streak: 3, checkin_required: true, practical_photo_required: true, min_void_reason_chars: 5, field_visit_default: 3,
+  late_hour: 18, max_lo_per_session: 2, w4_theory_streak: 3, checkin_required: true, checkin_gps_required: true, practical_photo_required: true, min_void_reason_chars: 5, field_visit_default: 3,
   reminder_hours: 48, offline_login_days: 30, pin_idle_min: 5, term_start_default: '04-01', term_end_default: '02-28' };
 var RULES = Object.assign({}, RULE_DEFAULTS);
 function R(k) { return RULES[k] !== undefined && RULES[k] !== '' ? RULES[k] : RULE_DEFAULTS[k]; }
@@ -233,7 +233,48 @@ function syncNow(manual) {
       if (manual) toast(S.outbox.length ? L('कुछ रिकॉर्ड बाकी हैं, बाद में फिर प्रयास होगा', 'Some records pending, will retry') : L('Sync पूर्ण ✓', 'Sync complete ✓'));
       if (dataDone && window.queueSummary) window.queueSummary();
       if (done && window.onSynced) window.onSynced();
+      if (!S.outbox.length) checkInventory(false);
     });
+}
+
+/* ---------- self-heal: the server must hold this phone's profile, sections, students, lab answers and records ---------- */
+function myInventory() {
+  var secs = mySections(), ids = {}; secs.forEach(function (s) { ids[s.id] = 1; });
+  return {
+    profile: S.profile && S.profile.setupDone ? 1 : 0,
+    secs: secs.map(function (s) { return s.id; }),
+    stu: S.students.filter(function (s) { return ids[s.secId] || (s.prevSecs || []).some(function (x) { return ids[x]; }); }).map(function (s) { return s.id; }),
+    labs: (S.labs || []).map(function (l) { return l.udise + '|' + l.jr; }),
+    ses: S.forms.filter(function (f) { return f.type === 'session' && (f.status === 'submitted' || f.status === 'void') && f.sync === 'synced'; }).map(function (f) { return f.id; }),
+    act: S.forms.filter(function (f) { return f.type === 'activity' && (f.status === 'submitted' || f.status === 'void') && f.sync === 'synced'; }).map(function (f) { return f.id; }),
+    chk: S.checkins.filter(function (c) { return c.sync === 'synced'; }).map(function (c) { return c.id; })
+  };
+}
+/* send again whatever the server does not have (all = everything, from Settings) */
+function checkInventory(force, all) {
+  if (!isOnline() || !apiReady() || !S.user || S.user.demo || !isSetupDone()) return Promise.resolve(0);
+  if (!force && Date.now() - (S._invAt || 0) < 3600e3) return Promise.resolve(0);
+  S._invAt = Date.now();
+  var inv = myInventory();
+  var ask = all ? Promise.resolve({ ok: true, missing: inv }) : api('inventory', { inv: inv }, 60000);
+  return ask.then(function (r) {
+    if (!r || !r.ok || !r.missing) return 0;
+    var m = r.missing, p = Promise.resolve(), n = 0, set = function (a) { var o = {}; (a || []).forEach(function (x) { o[x] = 1; }); return o; };
+    if (m.profile) { n++; p = p.then(function () { return saveMasters('profile', [S.profile]); }); }
+    var ms = set(m.secs), secs = S.sections.filter(function (s) { return ms[s.id]; });
+    if (secs.length) { n += secs.length; p = p.then(function () { return saveMasters('sections', secs); }); }
+    var mst = set(m.stu), stu = S.students.filter(function (s) { return mst[s.id]; });
+    for (var i = 0; i < stu.length; i += 50) (function (chunk) { p = p.then(function () { return saveMasters('students', chunk); }); })(stu.slice(i, i + 50));
+    n += stu.length;
+    var ml = set(m.labs), labs = (S.labs || []).filter(function (l) { return ml[l.udise + '|' + l.jr]; });
+    if (labs.length) { n += labs.length; p = p.then(function () { return saveMasters('lab', labs); }); }
+    if (all && S.equipment && S.equipment.length) { n += S.equipment.length; p = p.then(function () { return saveMasters('equipment', S.equipment); }); }
+    var queued = {}; S.outbox.forEach(function (o) { if (o.ref) queued[o.ref.id] = 1; });
+    [['ses', 'forms'], ['act', 'forms'], ['chk', 'checkins']].forEach(function (k) {
+      (m[k[0]] || []).forEach(function (id) { if (queued[id]) return; n++; p = p.then(function () { return enqueue({ kind: 'record', ref: { store: k[1], id: id } }); }); });
+    });
+    return p.then(function () { return n; });
+  }).catch(function () { return 0; });
 }
 
 /* admin cleared the server data (Demo reset) – clear this phone too, keep login */
