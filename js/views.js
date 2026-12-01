@@ -7,6 +7,10 @@ function statusBadge(f) {
 }
 function formTitle(f) {
   if (f.type === 'session') return '📘 ' + L('दैनिक सत्र', 'Daily session') + (f.held ? '' : ' – ' + L('नहीं हुआ', 'not held'));
+  if (f.type === 'competency') return '🎯 ' + L('छात्र-दक्षता', 'Competency') + ' – ' + String(f.unit || '').replace('|', '-') + (f.re ? ' (' + L('दोबारा', 're') + ')' : '');
+  if (f.type === 'remedial') return '🩹 ' + L('उपचारात्मक सत्र', 'Remedial session');
+  if (f.type === 'tracer') return '🎓 ' + L('पूर्व-छात्र संपर्क', 'Alumni call') + ' – ' + f.round + L(' महीने', ' m');
+  if (!ATYPES[f.atype]) return f.type || '';
   var m = ATYPES[f.atype]; return m[0] + ' ' + LL(m[1]) + (f.eventName ? ' – ' + f.eventName : f.place ? ' – ' + f.place : f.person ? ' – ' + f.person : '');
 }
 
@@ -44,13 +48,13 @@ function viewDashboard() {
   var ci = checkinToday(), rem = reminders();
   var h = '<div class="row between"><h1 style="margin:0">' + L('नमस्ते, ', 'Hello, ') + esc((S.profile.name || '').split(' ')[0]) + '</h1><span class="small muted">' + fmtDate(today()) + '</span></div>' +
     '<p class="small muted" style="margin-top:2px">' + esc(S.profile.school) + '</p>' +
-    rem.map(function (r) { return '<div class="alert">🔔 ' + esc(r) + '</div>'; }).join('') +
+    rem.slice(0, 2).map(function (r) { return '<div class="alert">🔔 ' + esc(r) + '</div>'; }).join('') + (rem.length > 2 ? '<details class="alert"><summary>🔔 ' + L('और ' + (rem.length - 2) + ' सूचना', (rem.length - 2) + ' more') + '</summary>' + rem.slice(2).map(function (r) { return '<div class="small" style="margin-top:4px">' + esc(r) + '</div>'; }).join('') + '</details>' : '') + homeNotes() +
     (function () { var oc = (S.comments || []).filter(function (c) { return c.status !== 'Closed'; }), un = oc.filter(function (c) { return !c.reply; }).length; return oc.length ? '<a class="alert" style="display:block;text-decoration:none;color:inherit" href="#comments">💬 <b>' + L('अधिकारियों की टिप्पणियाँ: ', 'Comments from officials: ') + oc.length + '</b>' + (un ? ' · ' + L('जवाब बाकी ', 'reply pending ') + un : '') + ' →</a>' : ''; })() +
-    '<div class="card tight row wrap" style="gap:6px"><span class="badge draft">' + L('ड्राफ्ट ', 'Draft ') + cnt.draft + '</span><span class="badge pending">' + L('Sync बाकी ', 'Pending ') + (cnt.pending + S.checkins.filter(function (c) { return c.sync !== 'synced'; }).length) + '</span><span class="badge synced">Synced ' + cnt.synced + '</span><span class="badge void">Void ' + cnt.void + '</span><span class="grow"></span><span class="tiny muted">' + L('अंतिम sync: ', 'Last sync: ') + fmtDT(S.lastSync) + '</span></div>' +
+    '<div class="card tight row wrap" style="gap:6px;padding:6px 10px"><span class="badge draft">' + L('ड्राफ्ट ', 'Draft ') + cnt.draft + '</span><span class="badge pending">' + L('Sync बाकी ', 'Pending ') + (cnt.pending + S.checkins.filter(function (c) { return c.sync !== 'synced'; }).length) + '</span><span class="badge synced">Synced ' + cnt.synced + '</span><span class="badge void">Void ' + cnt.void + '</span><span class="grow"></span><span class="tiny muted">' + L('अंतिम sync: ', 'Last sync: ') + fmtDT(S.lastSync) + '</span></div>' +
     '<div class="card tight row"><span style="font-size:1.4rem">📍</span><div class="grow">' + (ci ? '<b>' + L('आज Check-in ✓ ', 'Checked in ✓ ') + esc(ci.time) + '</b>' : '<b>' + L('आज Check-in बाकी', 'Check-in pending') + '</b>') + '<div class="tiny muted">' + L('कुल Check-in दिवस: ', 'Total check-in days: ') + vtCheckinDays() + '</div></div>' + (ci ? '' : '<a class="btn gold sm" href="#checkin">' + L('Check-in करें', 'Check in') + '</a>') + '</div>' +
-    weeklySummaryBlock() + diaryBlock() + actDiaryBlock() +
-    '<h2>' + L('समग्र प्रगति', 'Overall progress') + '</h2>' +
-    '<div class="grid2 grid-k" style="margin-bottom:12px">' +
+    diaryBlock() + actDiaryBlock() + c19DiaryBlock() +
+    fold('week', '🗓 ' + L('इस सप्ताह', 'This week'), weeklySummaryBlock(), true) +
+    fold('overall', '📊 ' + L('समग्र प्रगति', 'Overall progress') + ' <span class="muted small">· ' + o.cov + '%</span>', '<div class="grid2 grid-k" style="margin-bottom:12px">' +
     kpi(o.cov + '%', L('पाठ्यक्रम कवरेज (A+B)', 'Curriculum coverage (A+B)'), '') +
     kpiPct(o.thPct, r1(o.thA) + ' / ' + r1(o.thP) + ' h', L('सैद्धांतिक घंटे पूर्ण', 'Theory hours completed'), 'blue') +
     kpiPct(o.prPct, r1(o.prA) + ' / ' + r1(o.prP) + ' h', L('प्रायोगिक घंटे पूर्ण', 'Practical hours completed'), 'gold') +
@@ -59,9 +63,8 @@ function viewDashboard() {
     kpi(o.fvDone + ' / ' + o.fvReq, L('फ़ील्ड विज़िट', 'Field visits'), '') +
     kpi(o.evDone + ' / ' + o.evReq, L('परीक्षा/वाइवा/CCE आदि', 'Exams/viva/CCE etc.'), 'blue') +
     kpi(o.gl, L('अतिथि व्याख्यान', 'Guest lectures'), 'gold') +
-    kpi(o.remedial + ' / ' + o.students, L('उपचारात्मक सूची में छात्र', 'Students on remedial list'), o.remedial ? 'red' : '') + '</div>' +
-    '<h2>' + L('सेक्शन-वार', 'By section') + '</h2>' +
-    stats.map(function (x, i) {
+    kpi(o.remedial + ' / ' + o.students, L('उपचारात्मक सूची में छात्र', 'Students on remedial list'), o.remedial ? 'red' : '') + '</div>') +
+    fold('secs', '🏫 ' + L('सेक्शन-वार', 'By section') + ' <span class="muted small">· ' + stats.length + '</span>', stats.map(function (x, i) {
       if (!x) return '<div class="card">' + esc(secLabel(secs[i])) + ' – ' + L('पाठ्यक्रम लोड नहीं हुआ (इंटरनेट से एक बार खोलें)', 'curriculum not loaded (open once with internet)') + '</div>';
       return '<div class="card" data-open="' + x.sec.id + '" style="cursor:pointer"><div class="row between"><b>' + esc(secLabel(x.sec)) + '</b><span class="pill-num">' + x.cov + '%</span></div>' +
         '<div class="small" style="margin-top:2px">' + x.status.icon + ' ' + x.status.label + (x.pace !== null ? ' · Pace ' + x.pace + '%' : '') + (x.fast ? ' · ⬆ ' + L('बहुत तेज़', 'very fast') : '') + (hasLab(x.sec.jr) ? '' : ' · 🔬 ' + L('लैब नहीं', 'no lab')) + '</div>' +
@@ -69,9 +72,9 @@ function viewDashboard() {
         '<div class="grid3 small" style="margin-top:8px"><div>' + L('सत्र', 'Sessions') + '<br><b>' + x.held + '</b></div><div>' + L('उपस्थिति', 'Attendance') + '<br><b>' + x.att + '%</b></div><div>' + L('एक्सपोज़र', 'Exposure') + '<br><b>' + (x.expAvg === null ? '—' : x.expAvg + '%') + '</b></div>' +
         '<div>' + L('थ्योरी', 'Theory') + '<br><b>' + x.thPct + '%</b> <span class="tiny muted">' + r1(x.thA) + '/' + r1(x.thP) + 'h</span></div><div>' + L('प्रैक्टिकल', 'Practical') + '<br><b>' + x.prPct + '%</b> <span class="tiny muted">' + r1(x.prA) + '/' + r1(x.prP) + 'h</span></div><div>' + L('फ़ील्ड विज़िट', 'Field visits') + '<br><b>' + x.fv.done + '/' + x.fv.req + '</b></div></div>' +
         '<div class="tiny muted" style="margin-top:6px">' + L('विस्तृत रिपोर्ट के लिए टैप करें →', 'Tap for detailed report →') + '</div></div>';
-    }).join('') +
+    }).join('')) +
     '<div class="btns no-print"><button class="btn ghost" id="dShare">' + L('WhatsApp पर साझा करें', 'Share on WhatsApp') + '</button><button class="btn ghost" id="dPrint">' + L('PDF / प्रिंट', 'PDF / Print') + '</button></div>';
-  render(h); bindDiary(); bindActDiary();
+  render(h); bindDiary(); bindActDiary(); bindC19Diary(); bindFolds(); bindHomeNotes();
   $$('[data-open]').forEach(function (c) { c.onclick = function () { route('#section/' + c.dataset.open); }; });
   $('#dPrint').onclick = function () { window.print(); };
   $('#dShare').onclick = function () {
@@ -239,7 +242,9 @@ function viewMasters() {
       secs.map(function (s) {
         var list = activeStudents(s).filter(function (x) { return !q || (x.name + ' ' + x.roll + ' ' + x.id + ' ' + (x.pen || '')).toLowerCase().indexOf(q) >= 0; });
         return '<h3 style="margin-top:12px">' + esc(secLabel(s)) + ' (' + list.length + ')</h3><div class="scroll-x"><table class="tbl"><tr><th>' + L('रोल', 'Roll') + '</th><th>' + L('नाम', 'Name') + '</th><th>' + L('लिंग', 'Sex') + '</th><th>' + L('वर्ग', 'Cat.') + '</th><th>KP ID</th></tr>' + list.map(function (x) { return '<tr><td>' + esc(x.roll) + '</td><td>' + esc(x.name) + '<div class="tiny muted">' + esc(x.parent || '') + '</div></td><td>' + esc(x.gender) + '</td><td>' + esc(x.cat || '') + '</td><td class="tiny">' + esc(x.id) + '</td></tr>'; }).join('') + '</table></div>';
-      }).join('') + '<div class="btns"><button class="btn ghost" id="mStuCsv">⇩ Excel (CSV)</button></div>' + editBtn(3);
+      }).join('') + '<div class="btns"><button class="btn ghost" id="mStuCsv">⇩ Excel (CSV)</button></div>' +
+      '<h3 style="margin-top:14px">' + L('छात्र कार्रवाई (अगली कक्षा / पास-आउट / स्कूल छोड़ा)', 'Student action (next class / passed out / left)') + '</h3><div class="row wrap" style="gap:6px">' + secs.map(function (s) { return '<button class="btn ghost sm" data-sact="' + s.id + '">' + esc(s.cls + '-' + s.sec + ' ' + s.jrName.split(' (')[0]) + '</button>'; }).join('') + '</div>' +
+      (function () { var gone = S.students.filter(function (x) { return x.active === false && x.leftOn && secs.some(function (s) { return s.id === x.secId; }); }); return gone.length ? '<details style="margin-top:10px"><summary class="small">' + L('सूची से हटे छात्र: ', 'Students no longer active: ') + gone.length + '</summary><table class="tbl small">' + gone.map(function (x) { return '<tr><td>' + esc(x.name) + '<div class="tiny muted">' + esc(x.id) + '</div></td><td>' + (x.status === 'passout' ? '🎓 ' + L('पास-आउट', 'Passed out') : '↩ ' + esc((listPairs('leave_reasons', x.leftReason).filter(function (q) { return q[0] === x.leftReason; }).map(function (q) { return LL(q[1]); })[0]) || x.leftReason || L('छोड़ा', 'Left'))) + '</td><td>' + fmtDate(x.leftOn) + '</td></tr>'; }).join('') + '</table></details>' : ''; })() + editBtn(3);
   } else if (_mTab === 'equipment') {
     body = rolesInUse().map(function (code) { var lb = labFor(code) || {}; return '<h3>' + esc((role(code) || {}).name || code) + '</h3><p class="small">🔬 ' + L('VE लैब: ', 'VE lab: ') + '<b>' + (lb.lab === 'yes' ? L('हाँ', 'Yes') : lb.lab === 'no' ? L('नहीं', 'No') : '—') + '</b>' + (lb.lab === 'no' ? ' – ' + esc(lb.reason === 'Other' ? lb.reasonOther : (listPairs('lab_reasons', lb.reason).filter(function (q) { return q[0] === lb.reason; }).map(function (q) { return LL(q[1]); })[0] || lb.reason)) : '') + (lb.remarks ? '<br><span class="muted">' + esc(lb.remarks) + '</span>' : '') + '</p>' + (lb.lab === 'no' ? '' : equipmentFor(code).map(function (e) { var st = EQ_STATUS.filter(function (s) { return s[0] === e.status; })[0]; return '<div class="row small lo-row"><span class="grow">' + esc(e.item) + '</span><span class="badge ' + (e.status === 'available' ? 'synced' : e.status ? 'void' : 'draft') + '">' + (st ? LL(st[1]) : '—') + '</span></div>'; }).join('')); }).join('') + editBtn(4);
   } else if (_mTab === 'orgs') {
@@ -275,6 +280,7 @@ function viewMasters() {
   var ae = $('#mAddExp'); if (ae) ae.onclick = function () { expertModal(null, viewMasters); };
   $$('[data-eorg]').forEach(function (b) { b.onclick = function () { orgModal(S.orgs.filter(function (o) { return o.id === b.dataset.eorg; })[0], viewMasters); }; });
   $$('[data-eexp]').forEach(function (b) { b.onclick = function () { expertModal(S.experts.filter(function (o) { return o.id === b.dataset.eexp; })[0], viewMasters); }; });
+  $$('[data-sact]').forEach(function (b) { b.onclick = function () { studentActionModal(findSec(b.dataset.sact)); }; });
   var mq = $('#mQ'); if (mq) mq.oninput = function () { window._mQ = this.value; clearTimeout(mq._t); mq._t = setTimeout(function () { viewMasters(); var n = $('#mQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
   var ms = $('#mSecSel'); if (ms) ms.onchange = function () { window._mSec = this.value; viewMasters(); };
   var mc = $('#mStuCsv'); if (mc) mc.onclick = function () {
@@ -293,6 +299,7 @@ function viewSettings() {
     (S.user.demo ? '<div class="alert">' + L('डेमो मोड – डेटा सर्वर पर नहीं जा रहा', 'Demo mode – data is not sent to server') + '</div>' : '<button class="btn ghost block" id="setPw">🔑 ' + L('पासवर्ड बदलें', 'Change password') + '</button>') + '</div>' +
     '<div class="card"><h2>' + L('भाषा व रूप', 'Language & look') + '</h2><label>' + L('भाषा', 'Language') + '</label><div class="seg" id="setLang"><button data-v="hi" class="' + (LANG === 'hi' ? 'on' : '') + '">हिंदी</button><button data-v="en" class="' + (LANG === 'en' ? 'on' : '') + '">English</button></div>' +
     '<label>' + L('थीम', 'Theme') + '</label><div class="seg" id="setTheme"><button data-v="light" class="' + (theme === 'light' ? 'on' : '') + '">☀ ' + L('लाइट', 'Light') + '</button><button data-v="dark" class="' + (theme === 'dark' ? 'on' : '') + '">☾ ' + L('डार्क', 'Dark') + '</button></div>' +
+    displaySettingsHtml() +
     '<label>' + L('ऐप PIN लॉक', 'App PIN lock') + '</label><button class="btn ghost block" id="setPin">🔒 ' + (pinEnabled() ? L('PIN चालू है – बदलें / हटाएँ', 'PIN is on – change / remove') : L('4 अंकों का PIN लगाएँ', 'Set a 4-digit PIN')) + '</button>' +
     '<label>' + L('अनुस्मारक सूचना (हर ' + CFG.REMINDER_HOURS + ' घंटे)', 'Reminder notifications (every ' + CFG.REMINDER_HOURS + ' h)') + '</label><button class="btn ghost block" id="setNotif">🔔 ' + (('Notification' in window) && Notification.permission === 'granted' ? L('चालू है ✓', 'On ✓') : L('चालू करें', 'Turn on')) + '</button></div>' +
     '<div class="card"><h2>' + L('डेटा सिंक', 'Data sync') + '</h2><p class="small">' + L('बाकी रिकॉर्ड: ', 'Pending records: ') + '<b>' + S.outbox.length + '</b> · ' + L('अंतिम sync: ', 'Last sync: ') + fmtDT(S.lastSync) + '</p>' +
@@ -301,6 +308,8 @@ function viewSettings() {
     '<div class="card"><h2>' + L('ऑफ़लाइन डेटा', 'Offline data') + '</h2><p class="small" id="setStore">…</p>' +
     '<button class="btn ghost block" id="setBackup">⇩ ' + L('बैकअप फ़ाइल डाउनलोड करें', 'Download backup file') + '</button>' +
     (S.user.demo ? '' : '<button class="btn ghost block" id="setRestore" style="margin-top:8px">⇅ ' + L('सर्वर से डेटा वापस लाएँ', 'Restore data from server') + '</button>') + '</div>' +
+    '<div class="card"><h2>' + L('मदद व संपर्क', 'Help & contact') + '</h2><div class="row wrap" style="gap:6px"><button class="btn ghost sm" id="setHelp">❓ ' + L('मदद', 'Help') + '</button><button class="btn ghost sm" id="setNew">✨ ' + L('नया क्या है', "What's new") + '</button><button class="btn teal sm" id="setFb">📨 ' + L('शिकायत / सुझाव', 'Complaint / suggestion') + '</button><button class="btn ghost sm" id="setSv">📝 ' + L('मासिक सर्वे', 'Monthly survey') + '</button></div></div>' +
+    '<div class="card"><h2>' + L('फ़ोन की जगह', 'Phone storage') + '</h2><p class="small"><span id="setStore2"></span><br>' + L('फ़ोन में रखी फ़ोटो: ', 'Photos kept on the phone: ') + localPhotoCount() + '</p><p class="tiny muted">' + L('30 दिन से पुरानी, sync हो चुकी फ़ोटो फ़ोन से हटती हैं (हर सप्ताह अपने-आप) – सर्वर पर सुरक्षित रहती हैं।', 'Synced photos older than 30 days are removed from the phone (weekly, automatically) – they stay safe on the server.') + '</p><button class="btn ghost block" id="setClean">🧹 ' + L('अभी साफ़ करें', 'Clean now') + '</button></div>' +
     '<div class="card"><h2>' + L('सहायता', 'Help') + '</h2><ul class="small" style="padding-left:18px;margin:0">' +
     '<li>' + L('हर दिन स्कूल पहुँचकर पहले Check-in करें, फिर हर सेक्शन का दैनिक सत्र भरें। सत्र न हुआ हो तो "नहीं" चुनकर कारण दें।', 'Check in daily on arrival, then fill the daily session for each section. If not held, choose "No" and give a reason.') + '</li>' +
     '<li>' + L('LO तभी "सत्यापित-पूर्ण" गिना जाएगा जब: आपने पूर्ण चिह्नित किया हो, निर्धारित घंटों के 50% से अधिक हुए हों, प्रायोगिक LO में फ़ोटो सहित प्रायोगिक सत्र हुआ हो, और 60% टॉपिक/गतिविधियाँ टिक हों।', 'An LO counts as verified-complete when: you marked it complete, more than 50% of planned hours are logged, a practical session with photo exists for practical LOs, and 60% of topics/activities are ticked.') + '</li>' +
@@ -309,7 +318,10 @@ function viewSettings() {
     '<button class="btn red block" id="setOut">⎋ ' + L('लॉगआउट', 'Log out') + '</button>');
   $$('#setLang button').forEach(function (b) { b.onclick = function () { setLang(b.dataset.v); viewSettings(); }; });
   $$('#setTheme button').forEach(function (b) { b.onclick = function () { setTheme(b.dataset.v); viewSettings(); }; });
-  $('#setPin').onclick = pinModal;
+  $('#setPin').onclick = pinModal; bindDisplaySettings();
+  $('#setHelp').onclick = function () { showHelp('home'); }; $('#setNew').onclick = function () { whatsNew(true); }; $('#setFb').onclick = feedbackModal; $('#setSv').onclick = surveyModal;
+  $('#setClean').onclick = function () { cleanOldPhotos(true).then(viewSettings); };
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) { var el = $('#setStore2'); if (el) el.textContent = L('उपयोग: ', 'Used: ') + r1((e.usage || 0) / 1048576) + ' MB / ' + r1((e.quota || 0) / 1073741824) + ' GB'; });
   $('#setNotif').onclick = function () { if (!('Notification' in window)) return toast(L('यह फ़ोन सूचना सपोर्ट नहीं करता', 'Notifications not supported')); Notification.requestPermission().then(function () { viewSettings(); }); };
   $('#setSync').onclick = function () { syncNow(true).then(function () { if (location.hash === '#settings') viewSettings(); }); };
   $('#setOut').onclick = logout;
@@ -337,7 +349,7 @@ function changePasswordModal() {
       if (n !== $('#pNew2', b).value) return toast(L('दोनों नए पासवर्ड मेल नहीं खाते', 'New passwords do not match'));
       api('changePassword', { oldPw: o, newPw: n }).then(function (r) {
         if (!r.ok) return toast(r.error === 'wrong' ? L('पुराना पासवर्ड गलत है', 'Old password is wrong') : L('बदल नहीं सका', 'Could not change'));
-        return sha256(S.user.uid.toLowerCase() + ':' + n + ':kp-offline').then(function (h) { S.user.offHash = h; return kvSet('user', S.user); }).then(function () { closeModal(); toast(L('पासवर्ड बदला गया ✓', 'Password changed ✓')); });
+        return sha256(S.user.uid.toLowerCase() + ':' + n + ':kp-offline').then(function (h) { S.user.offHash = h; return kvSet('user', S.user); }).then(function () { return dkRewrapPw(S.user.uid, n); }).then(function () { closeModal(); toast(L('पासवर्ड बदला गया ✓', 'Password changed ✓')); });
       }).catch(function () { toast(L('नेटवर्क त्रुटि', 'Network error')); });
     };
   });
@@ -348,12 +360,12 @@ function pinModal() {
     '<label>' + L('नया PIN (4 अंक)', 'New PIN (4 digits)') + '</label><input id="p1" type="password" inputmode="numeric" maxlength="4"><label>' + L('PIN दोबारा', 'Repeat PIN') + '</label><input id="p2" type="password" inputmode="numeric" maxlength="4">' +
     '<div class="btns">' + (pinEnabled() ? '<button class="btn red" id="pOff">' + L('PIN हटाएँ', 'Remove PIN') + '</button>' : '<button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button>') + '<button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
     var no = $('#mNo', b); if (no) no.onclick = closeModal;
-    var off = $('#pOff', b); if (off) off.onclick = function () { S.user.pinHash = null; kvSet('user', S.user).then(function () { closeModal(); toast(L('PIN हटाया गया', 'PIN removed')); viewSettings(); }); };
+    var off = $('#pOff', b); if (off) off.onclick = function () { S.user.pinHash = null; kvSet('user', S.user).then(dkClearPin).then(function () { closeModal(); toast(L('PIN हटाया गया', 'PIN removed')); viewSettings(); }); };
     $('#mOk', b).onclick = function () {
       var a = $('#p1', b).value, c = $('#p2', b).value;
       if (!/^\d{4}$/.test(a)) return toast(L('PIN 4 अंकों का हो', 'PIN must be 4 digits'));
       if (a !== c) return toast(L('दोनों PIN मेल नहीं खाते', 'PINs do not match'));
-      pinHash(a).then(function (h) { S.user.pinHash = h; return kvSet('user', S.user); }).then(function () { closeModal(); toast(L('PIN लगाया गया ✓', 'PIN set ✓')); viewSettings(); });
+      pinHash(a).then(function (h) { S.user.pinHash = h; return kvSet('user', S.user); }).then(function () { return dkSetPin(a); }).then(function () { closeModal(); toast(L('PIN लगाया गया ✓', 'PIN set ✓')); viewSettings(); });
     };
   });
 }
@@ -389,7 +401,8 @@ function viewComments() {
       return '<div class="card' + (c.status === 'Closed' ? '" style="opacity:.65' : '') + '"><div class="small"><b>' + esc(c.byName) + '</b> · ' + fmtDT(c.at) + ' · <span class="badge ' + (c.status === 'Closed' ? 'synced' : 'pending') + '">' + (c.status === 'Closed' ? L('बंद', 'Closed') : L('खुली', 'Open')) + '</span></div>' +
         '<div class="tiny muted">' + esc(sec ? sec.jrName + ' · ' + L('कक्षा ', 'Class ') + sec.cls + '-' + sec.sec : c.secId) + (c.label ? ' · ' + esc(c.label) : '') + '</div><p>' + esc(c.text) + '</p>' +
         (c.reply ? '<div class="alert" style="background:var(--pearl)"><b>' + L('आपका जवाब: ', 'Your reply: ') + '</b>' + esc(c.reply) + '</div>' : '') +
-        (c.status !== 'Closed' ? '<textarea data-rp="' + esc(c.id) + '" placeholder="' + L('जवाब लिखें…', 'Write a reply…') + '">' + esc(c.reply || '') + '</textarea><div class="btns"><button class="btn sm" data-rps="' + esc(c.id) + '">' + (c.reply ? L('जवाब बदलें', 'Update reply') : L('जवाब भेजें', 'Send reply')) + '</button></div>' : '') + '</div>';
+        (c.due ? '<div class="tiny">⏰ ' + L('कार्रवाई की अंतिम तिथि: ', 'Action due: ') + fmtDate(c.due) + (c.assignee ? ' · ' + esc(c.assignee) : '') + '</div>' : '') +
+        (c.status !== 'Closed' && !c.noReply ? '<textarea data-rp="' + esc(c.id) + '" placeholder="' + L('जवाब लिखें…', 'Write a reply…') + '">' + esc(c.reply || '') + '</textarea><div class="btns"><button class="btn sm" data-rps="' + esc(c.id) + '">' + (c.reply ? L('जवाब बदलें', 'Update reply') : L('जवाब भेजें', 'Send reply')) + '</button></div>' : '') + '</div>';
     }).join('') : '<div class="card muted">' + L('अभी कोई टिप्पणी नहीं।', 'No comments yet.') + '</div>'));
   $('#cmRef').onclick = function () { if (!needOnline(L('इसके लिए इंटरनेट चाहिए', 'Internet needed'))) return; fetchComments().then(function () { toast(L('ताज़ा ✓', 'Refreshed ✓')); }); };
   $$('[data-rps]').forEach(function (b) {

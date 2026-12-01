@@ -71,7 +71,7 @@ function load(keepPage) {
   }).catch(function (e) { if (!A.data) $('#app').innerHTML = '<div class="splash">' + esc(e.message) + '<br><button class="btn" onclick="load()">↻</button></div>'; });
 }
 function prepare(D) {
-  ['sections', 'lo', 'pact', 'rem', 'vts', 'weeks', 'sessions', 'acts', 'checkins', 'labs', 'equip', 'orgs', 'experts', 'quality', 'miss', 'comments', 'marks', 'low'].forEach(function (k) { D[k] = D[k] || []; }); D.los = D.los || {}; D.meta = D.meta || {}; D.sup = D.sup || {};
+  ['sections', 'lo', 'pact', 'rem', 'vts', 'weeks', 'sessions', 'acts', 'checkins', 'labs', 'equip', 'orgs', 'experts', 'quality', 'miss', 'comments', 'marks', 'low', 'verif', 'comp', 'cases', 'tracer', 'alumni'].forEach(function (k) { D[k] = D[k] || []; }); D.los = D.los || {}; D.meta = D.meta || {}; D.sup = D.sup || {}; D.orgx = D.orgx || {};
   A.data = D; D.secById = {}; D.sections.forEach(function (s) { s.schoolLabel = (s.school || s.udise) + ' (' + s.udise + ')'; s.vtLabel = s.vt + ' – ' + (s.vtName || ''); s.secLabel = s.jrName + ' · ' + s.cls + '-' + s.sec; D.secById[s.id] = s; });
   D.loBySec = {}; D.lo.forEach(function (r) { (D.loBySec[r[0]] = D.loBySec[r[0]] || []).push(r); });
   D.vtById = {}; D.vts.forEach(function (v) { D.vtById[v.vt] = v; });
@@ -106,7 +106,7 @@ function bindFilters() {
 /* ---------------- shell ---------------- */
 var PAGES = [['summary', '▦', 'सारांश व LO स्थिति|Summary & LO status'], ['ranking', '⇅', 'रैंकिंग व शेष सूचियाँ|Ranking & pending'], ['vt', '✔', 'VT अनुपालन व उपचारात्मक|VT compliance & remedial'], ['lab', '⚙', 'VE लैब व उपकरण|VE lab & equipment'],
   ['trend', '📈', 'साप्ताहिक रुझान|Weekly trend'], ['quality', '⚑', 'डेटा गुणवत्ता|Data quality'], ['profile', '🏫', 'स्कूल / VT प्रोफ़ाइल|School / VT profile'], ['industry', '🏭', 'उद्योग जुड़ाव|Industry linkage'], ['assess', '📝', 'आकलन व गतिविधियाँ|Assessments & activities'], ['comments', '💬', 'टिप्पणियाँ|Comments']];
-var ROLE = { SuperAdmin: 'Super Admin', StateViewer: 'राज्य दर्शक|State viewer', DistrictViewer: 'ज़िला दर्शक|District viewer', VTPViewer: 'VTP दर्शक|VTP viewer' };
+var ROLE = { SuperAdmin: 'Super Admin', StateViewer: 'राज्य दर्शक|State viewer', DistrictViewer: 'ज़िला दर्शक|District viewer', VTPViewer: 'VTP दर्शक|VTP viewer', Verifier: 'सत्यापनकर्ता|Verifier' };
 function shell() {
   var u = A.user, openC = A.data.comments.filter(function (c) { return c.status !== 'Closed'; }).length;
   $('#app').innerHTML = '<div class="shell"><aside class="side" id="side"><div class="brand"><b>' + L('कौशल प्रगति', 'Kaushal Pragati') + '</b><span>' + L('पाठ्यक्रम प्रगति डैशबोर्ड', 'Course progress dashboard') + '</span></div><nav class="nav">' +
@@ -252,7 +252,7 @@ function showInfo(key) {
       '<ul><li><b>Year-end assessments</b> (practical exam, written, viva, portfolio, theory exam) happen once a year for the whole course. Course coverage on that day is recorded; flagged below ' + (R.exam_min_coverage || 80) + '%.</li><li><b>CCE</b> several times for chosen units – unit-wise averages shown.</li><li><b>Average %</b> = marks ÷ max. <b>Low</b> = below 33% of max (KP ID only).</li><li>Visit/OJT <b>plans</b> are not counted as done. Activity hours never add to LO progress.</li></ul>')],
     photos: [L('साप्ताहिक फ़ोटो जाँच', 'Weekly photo check'), L('<p>पिछले 7 दिन की फ़ोटो (सत्र व गतिविधि) में से हर सप्ताह 12 का एक तय नमूना। हर फ़ोटो खोलकर देखें – सही न लगे तो उसी सेक्शन पर टिप्पणी लिखें। <b>एक ही फ़ोटो दोबारा</b> इस्तेमाल होने पर "दोहराई फ़ोटो" फ़्लैग अपने-आप बनता है।</p>', '<p>A fixed sample of 12 photos (sessions and activities) from the last 7 days, new every week. Open each – if it looks wrong, comment on that section. A <b>photo re-used</b> in two records is flagged automatically.</p>')],
     appdiff: [L('ऐप बनाम सर्वर', 'App vs server'), L('<p>VT का फ़ोन हर sync के बाद अपने आँकड़े भेजता है। सर्वर वही गणना दोबारा करता है। अंतर के आम कारण: फ़ोन पर sync बाकी, पुराना सारांश, दूसरे फ़ोन/VT की एंट्री, नया नियम संस्करण फ़ोन ने अभी नहीं लिया।</p>', '<p>The phone sends its own figures after each sync; the server recalculates. Usual reasons for a difference: pending sync, stale summary, entries from another phone/VT, phone not yet on the new rules version.</p>')]
-  }[key] || [key, ''];
+  }[key] || (typeof INFO_X === 'function' && INFO_X()[key]) || [key, ''];
   modal('<h2>ⓘ ' + T[0] + '</h2><div class="infotxt small">' + T[1] + '</div><p class="tiny muted">' + L('सीमाएँ Admin App के मौजूदा नियमों से (संस्करण ', 'Thresholds from the current Admin app rules (version ') + fmtDT(A.data.meta.rulesVer) + ').</p><div class="btns"><button class="btn" onclick="closeModal()">' + L('ठीक है', 'OK') + '</button></div>');
 }
 

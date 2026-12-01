@@ -9,13 +9,15 @@ var RULE_DEFAULTS = { verify_hours_pct: 50, verify_tick_pct: 60, verify_photo_re
   practical_share_warn: 35, remedial_exposure_pct: 65, remedial_consecutive: 3, attendance_warn_pct: 50, age_tolerance: 2, backdate_days: 2, activity_backdate_days: 2, ojt_backdate_days: 90,
   late_hour: 18, max_lo_per_session: 2, w4_theory_streak: 3, checkin_required: true, checkin_gps_required: true, practical_photo_required: true, min_void_reason_chars: 5, field_visit_default: 3,
   reminder_hours: 48, offline_login_days: 30, pin_idle_min: 5, term_start_default: '04-01', term_end_default: '02-28',
-  exam_min_coverage: 80, visit_gps_required: true, visit_near_km: 1, bulk_backdate_n: 5, login_max_fail: 5, login_lock_min: 15, admin_dormant_days: 30 };
+  exam_min_coverage: 80, visit_gps_required: true, visit_near_km: 1, bulk_backdate_n: 5, login_max_fail: 5, login_lock_min: 15, admin_dormant_days: 30, vt_notice: '', checkin_from: '07:00', checkin_to: '16:00' };
 var RULES = Object.assign({}, RULE_DEFAULTS);
 function R(k) { return RULES[k] !== undefined && RULES[k] !== '' ? RULES[k] : RULE_DEFAULTS[k]; }
 var LIST_DEFAULTS = {
   not_held_reasons: [['Holiday', 'अवकाश', 'Holiday'], ['Exam', 'परीक्षा', 'Exam'], ['VT leave', 'VT अवकाश पर', 'VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर', 'VT on other duty'], ['No students', 'छात्र उपस्थित नहीं', 'No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं', 'Lab not available'], ['Event', 'कार्यक्रम / समारोह', 'Function / event'], ['Half day', 'आधा दिन (कक्षा नहीं लगी)', 'Half day (class not held)'], ['Other', 'अन्य', 'Other']],
   lab_reasons: [['Not sanctioned', 'लैब स्वीकृत नहीं', 'Lab not sanctioned'], ['Equipment not received', 'उपकरण नहीं मिले', 'Equipment not received'], ['No room', 'कमरा उपलब्ध नहीं', 'No room available'], ['Under construction', 'लैब निर्माणाधीन', 'Lab under construction'], ['Other', 'अन्य (लिखें)', 'Other (write)']],
-  org_types: [['Industry', 'उद्योग / फ़ैक्ट्री', 'Industry / factory'], ['Workshop', 'वर्कशॉप / सर्विस सेंटर', 'Workshop / service centre'], ['Retail', 'दुकान / शोरूम / मॉल', 'Shop / showroom / mall'], ['Office', 'कार्यालय / IT कंपनी', 'Office / IT company'], ['Hospital', 'अस्पताल / क्लिनिक', 'Hospital / clinic'], ['Hotel', 'होटल / रेस्टोरेंट', 'Hotel / restaurant'], ['Farm', 'खेत / डेयरी / कृषि इकाई', 'Farm / dairy / agri unit'], ['Govt', 'सरकारी संस्थान', 'Government institution'], ['Training', 'ITI / प्रशिक्षण संस्थान', 'ITI / training institute'], ['Other', 'अन्य', 'Other']]
+  org_types: [['Industry', 'उद्योग / फ़ैक्ट्री', 'Industry / factory'], ['Workshop', 'वर्कशॉप / सर्विस सेंटर', 'Workshop / service centre'], ['Retail', 'दुकान / शोरूम / मॉल', 'Shop / showroom / mall'], ['Office', 'कार्यालय / IT कंपनी', 'Office / IT company'], ['Hospital', 'अस्पताल / क्लिनिक', 'Hospital / clinic'], ['Hotel', 'होटल / रेस्टोरेंट', 'Hotel / restaurant'], ['Farm', 'खेत / डेयरी / कृषि इकाई', 'Farm / dairy / agri unit'], ['Govt', 'सरकारी संस्थान', 'Government institution'], ['Training', 'ITI / प्रशिक्षण संस्थान', 'ITI / training institute'], ['Other', 'अन्य', 'Other']],
+  leave_reasons: [['Transfer', 'दूसरे स्कूल में ट्रांसफ़र', 'Transferred to another school'], ['Dropout', 'पढ़ाई छोड़ दी', 'Dropped out of school'], ['Subject change', 'VE विषय बदला', 'Changed VE subject'], ['Other', 'अन्य', 'Other']],
+  help_videos: []
 };
 /* a list from the Admin app as [code, 'Hindi|English'] pairs; "Other" (with typing) is always kept last */
 function listPairs(name, keepCode) {
@@ -74,8 +76,8 @@ var DB = (function () {
     open: open,
     all: function (st) { return tx(st, 'readonly', function (s) { return s.getAll(); }); },
     get: function (st, id) { return tx(st, 'readonly', function (s) { return s.get(id); }); },
-    put: function (st, obj) { return tx(st, 'readwrite', function (s) { s.put(obj); }); },
-    putMany: function (st, arr) { return tx(st, 'readwrite', function (s) { arr.forEach(function (o) { s.put(o); }); }); },
+    put: function (st, obj) { if (st === 'students' && window.SEC && SEC.dk) return sealStudent(obj).then(function (o) { return tx(st, 'readwrite', function (s) { s.put(o); }); }); return tx(st, 'readwrite', function (s) { s.put(obj); }); },
+    putMany: function (st, arr) { if (st === 'students' && window.SEC && SEC.dk) return Promise.all(arr.map(sealStudent)).then(function (a2) { return tx(st, 'readwrite', function (s) { a2.forEach(function (o) { s.put(o); }); }); }); return tx(st, 'readwrite', function (s) { arr.forEach(function (o) { s.put(o); }); }); },
     del: function (st, id) { return tx(st, 'readwrite', function (s) { s.delete(id); }); },
     clear: function (st) { return tx(st, 'readwrite', function (s) { s.clear(); }); },
     clearData: function () { return Promise.all(STORES.filter(function (x) { return x !== 'kv' && x !== 'cur'; }).map(function (s) { return tx(s, 'readwrite', function (o) { o.clear(); }); })); },
@@ -99,6 +101,7 @@ function loadState() {
       S.comments = r[15] || []; S.days = r[16] || {};
       S.user = r[0]; S.profile = r[1]; S.sections = r[2]; S.students = r[3]; S.equipment = r[4]; S.checkins = r[5]; S.forms = r[6];
       S.outbox = r[7].sort(function (a, b) { return a.seq - b.seq; }); S.cur = {}; r[8].forEach(function (c) { S.cur[c.id] = c; }); S.lastSync = r[9];
+      return openStudents(r[3]).then(function (list) { S.students = list; S._locked = list.some(function (x) { return x._locked; }); });   // v1.8: encrypted on the phone
     });
 }
 
@@ -313,7 +316,7 @@ function saveForm(f) {
   return DB.put('forms', f);
 }
 function submitForm(f) {
-  f.vt = f.vt || S.user.uid; f.status = 'submitted'; f.sync = 'pending'; f.submittedAt = Date.now(); f.appVer = CFG.APP_VERSION;
+  f.vt = f.vt || S.user.uid; f.status = 'submitted'; f.sync = 'pending'; f.submittedAt = Date.now(); f.appVer = CFG.APP_VERSION; f.devId = deviceId();
   if (f.photo && String(f.photo).indexOf('data:') === 0) f.phash = photoHash(f.photo);
   return saveForm(f).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: f.id } }); });
 }
@@ -458,8 +461,13 @@ function showPinLock(onOk) {
   document.body.appendChild(box);
   var tries = 0, inp = box.querySelector('#pinIn'); setTimeout(function () { inp.focus(); }, 100);
   function go() {
-    pinHash(inp.value).then(function (h) {
-      if (h === S.user.pinHash) { box.remove(); S.lastActive = Date.now(); if (onOk) onOk(); return; }
+    var pin = inp.value;
+    pinHash(pin).then(function (h) {
+      if (h === S.user.pinHash) {
+        var after = function () { box.remove(); S.lastActive = Date.now(); if (onOk) onOk(); };
+        if (encOn() && !SEC.dk) return dkLoadPin(pin).then(function (ok) { if (!ok) { box.remove(); LOGGED_IN = false; return viewLogin(L('सुरक्षा के लिए पासवर्ड से लॉगिन करें', 'Please log in with your password')); } return reloadStudents().then(after); });
+        return after();
+      }
       tries++; inp.value = ''; toast(L('गलत PIN', 'Wrong PIN') + ' (' + tries + '/5)');
       if (tries >= 5) { box.remove(); S.user.pinHash = null; kvSet('user', S.user).then(function () { kvSet('session', false); location.hash = ''; location.reload(); }); }
     });

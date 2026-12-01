@@ -133,6 +133,7 @@ function viewActivityForm(atype, id) {
       unitRows(sec).filter(function (u) { return (f.units || []).indexOf(u.key) >= 0; }).forEach(function (u) { u.ids.forEach(function (id) { var lo = loById(sec, id); (lo && lo.pa || []).forEach(function (t) { t = String(t).trim().slice(0, 70); if (t && !seen[t] && saw.length < 10) { seen[t] = 1; saw.push(t); } }); }); });
       if (saw.length) html += '<label>' + L('छात्रों ने क्या देखा / सीखा?', 'What did students see / learn?') + '</label>' + chipsHtml('saw', saw, f.saw || []);
     }
+    if ((atype === 'visit' || atype === 'ojt') && !plan) html += '<label>' + L('क्या यह संस्था अगले साल भी जुड़ेगी?', 'Will this organisation join again next year?') + ' <span class="req">*</span></label><div class="seg" id="aAgain">' + AGAIN.map(function (r) { return '<button type="button" data-v="' + r[0] + '" class="' + (f.orgAgain === r[0] ? 'on' : '') + '">' + LL(r[1]) + '</button>'; }).join('') + '</div>';
     // students
     if (atype === 'ojt') {
       var list = activeStudents(sec);
@@ -187,6 +188,7 @@ function viewActivityForm(atype, id) {
     var en = $('#aEnd'); if (en) en.onchange = function () { collect(); if (f.stage === 'done') f.days = 0; draw(); };
     $$('#aUnits [data-unit]').forEach(function (b) { b.onclick = function () { b.classList.toggle('on'); collect(); if (f.atype === 'visit' && f.stage === 'done') draw(); else { var rows = unitRows(sec), bad = f.units.filter(function (k) { var u = rows.filter(function (x) { return x.key === k; })[0]; return u && !u.taught; }); if (bad.length) toast(L('यह इकाई अभी शुरू नहीं हुई', 'This unit has not started yet')); } }; });
     $$('#ojtStu [data-ost]').forEach(function (b) { b.onclick = function () { b.classList.toggle('ab'); }; });
+    $$('#aAgain button').forEach(function (b) { b.onclick = function () { f.orgAgain = b.dataset.v; $$('#aAgain button').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
     $$('#aRate button').forEach(function (b) { b.onclick = function () { f.rating = b.dataset.v; $$('#aRate button').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
     bindChips(document);
     ['#aT1', '#aT2'].forEach(function (q) { var t = $(q); if (t) t.onchange = function () { collect(); $('#aHrsTxt').textContent = f.hours ? L('अवधि: ', 'Duration: ') + f.hours + ' h' : ''; }; });
@@ -266,6 +268,7 @@ function validateActivity(f) {
     }
   }
   if (f._photoReq && !f.photo) e.push(L('फ़ोटो आवश्यक है', 'Photo is required'));
+  if ((f.atype === 'visit' || f.atype === 'ojt') && !plan && !f.orgAgain) e.push(L('बताएँ – क्या संस्था अगले साल भी जुड़ेगी?', 'Say whether the organisation will join again next year'));
   if (e.length) return showErrors(e);
   if (f.atype === 'visit' && !plan) f.visitNo = activitiesOf(sec, 'visit').filter(function (a) { return a.id !== f.id; }).length + 1;
   if (f.atype === 'ojt') f.roster = (f.students && f.students.length ? f.students : activeStudents(sec).map(function (x) { return x.id; }));
@@ -331,7 +334,7 @@ function weeklySummaryBlock() {
   });
   var acts = S.forms.filter(function (f) { return f.type === 'activity' && f.status === 'submitted' && f.stage !== 'plan' && f.date >= ws && f.date <= we; }).length;
   var hrs = Math.round((th + pr) * 10) / 10;
-  return '<div class="card tight"><div class="row between"><b>🗓 ' + L('इस सप्ताह', 'This week') + '</b><span class="tiny muted">' + fmtDate(ws) + ' – ' + fmtDate(we) + '</span></div>' +
+  return '<div class="card tight"><div class="row between"><span></span><span class="tiny muted">' + fmtDate(ws) + ' – ' + fmtDate(we) + '</span></div>' +
     '<div class="grid3 small" style="margin-top:6px"><div>' + L('पीरियड', 'Periods') + '<br><b>' + heldP + (schedP ? ' / ' + schedP : '') + '</b></div><div>' + L('घंटे (थ्यो/प्रै)', 'Hours (th/pr)') + '<br><b>' + hrs + '</b> <span class="tiny muted">' + r1(th) + '/' + r1(pr) + '</span></div><div>' + L('उपस्थिति', 'Attendance') + '<br><b>' + (poss ? Math.round(pres / poss * 100) + '%' : '—') + '</b></div>' +
     '<div>' + L('पूर्ण LO', 'LOs completed') + '<br><b>' + done + '</b></div><div>' + L('गतिविधियाँ', 'Activities') + '<br><b>' + acts + '</b></div><div>' + L('नहीं हुए / छूटे', 'Not held / missing') + '<br><b' + (missing ? ' style="color:var(--red)"' : '') + '>' + notH + ' / ' + missing + '</b></div></div></div>';
 }

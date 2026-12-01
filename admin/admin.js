@@ -280,7 +280,7 @@ function evModal(e) {
 }
 
 /* ---------------- users & permissions ---------------- */
-var ROLE_LABEL = { SuperAdmin: 'Super Admin', StateViewer: 'राज्य दर्शक', DistrictViewer: 'ज़िला दर्शक', VTPViewer: 'VTP दर्शक' };
+var ROLE_LABEL = { SuperAdmin: 'Super Admin', StateViewer: 'राज्य दर्शक', DistrictViewer: 'ज़िला दर्शक', VTPViewer: 'VTP दर्शक', Verifier: 'सत्यापनकर्ता (VC / DIOS)' };
 function loadRefs() {
   if (A.districts) return Promise.resolve();
   return Promise.all([fetch('../data/schools.json').then(function (r) { return r.json(); }), fetch('../data/vtps.json').then(function (r) { return r.json(); })]).then(function (r) {
@@ -318,7 +318,7 @@ function userModal(kind, x) {
     $('#mNo', b).onclick = closeModal;
     function drawScope() {
       var box = $('#uScope', b); if (!box) return; var r = $('#uR', b).value;
-      if (r === 'DistrictViewer') box.innerHTML = '<label>ज़िले (एक या अधिक)</label><div class="chips" style="max-height:200px;overflow:auto">' + A.districts.map(function (d) { return '<label class="chip"><input type="checkbox" class="uD" value="' + esc(d) + '"' + (scopes.indexOf(d) >= 0 ? ' checked' : '') + '> ' + esc(d) + '</label>'; }).join('') + '</div>';
+      if (r === 'DistrictViewer' || r === 'Verifier') box.innerHTML = '<label>ज़िले (एक या अधिक)</label><div class="chips" style="max-height:200px;overflow:auto">' + A.districts.map(function (d) { return '<label class="chip"><input type="checkbox" class="uD" value="' + esc(d) + '"' + (scopes.indexOf(d) >= 0 ? ' checked' : '') + '> ' + esc(d) + '</label>'; }).join('') + '</div>';
       else if (r === 'VTPViewer') box.innerHTML = '<label>VTP</label><select id="uV">' + A.vtps.map(function (v) { return opt(v, v, scopes[0]); }).join('') + '</select>';
       else box.innerHTML = '<p class="small muted">दायरा: पूरा राज्य (ALL)</p>';
     }
@@ -327,7 +327,7 @@ function userModal(kind, x) {
       var row = { uid: $('#uI', b).value.trim(), name: $('#uN', b).value.trim(), mobile: $('#uM', b).value.trim(), active: $('#uA', b).checked };
       if (kind === 'admin') {
         row.email = $('#uE', b).value.trim(); row.role = $('#uR', b).value;
-        row.scope = row.role === 'DistrictViewer' ? $$('.uD', b).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }).join(', ') : row.role === 'VTPViewer' ? $('#uV', b).value : 'ALL';
+        row.scope = (row.role === 'DistrictViewer' || row.role === 'Verifier') ? $$('.uD', b).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }).join(', ') : row.role === 'VTPViewer' ? $('#uV', b).value : 'ALL';
         if (!row.scope) return toast('दायरा चुनें');
       }
       var pw = $('#uP', b).value;

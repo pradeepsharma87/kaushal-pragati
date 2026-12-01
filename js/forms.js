@@ -64,7 +64,7 @@ function viewCheckin() {
       if (c.tries < 2) return toast(L('लोकेशन आवश्यक है – दोबारा प्रयास करें', 'Location required – please retry'));
     }
     var now = new Date();
-    var rec = { id: c.id, type: 'checkin', udise: c.udise, date: c.date, time: pad(now.getHours()) + ':' + pad(now.getMinutes()), lat: c.loc && c.loc.lat || '', lng: c.loc && c.loc.lng || '', acc: c.loc && c.loc.acc || '', locError: c.loc && c.loc.error || '', selfie: c.selfie, created: now.toISOString(), sync: 'pending', appVer: CFG.APP_VERSION, phash: c.selfie ? photoHash(c.selfie) : '' };
+    var rec = { id: c.id, type: 'checkin', udise: c.udise, date: c.date, time: pad(now.getHours()) + ':' + pad(now.getMinutes()), lat: c.loc && c.loc.lat || '', lng: c.loc && c.loc.lng || '', acc: c.loc && c.loc.acc || '', locError: c.loc && c.loc.error || '', selfie: c.selfie, created: now.toISOString(), sync: 'pending', appVer: CFG.APP_VERSION, devId: deviceId(), phash: c.selfie ? photoHash(c.selfie) : '' };
     S.checkins.push(rec);
     DB.put('checkins', rec).then(function () { return enqueue({ kind: 'record', ref: { store: 'checkins', id: rec.id } }); })
       .then(function () { toast(L('Check-in दर्ज ✓', 'Checked in ✓')); route('#form/session'); });
@@ -353,12 +353,18 @@ function orgModal(o, onSaved) {
     '<label>' + L('ब्लॉक', 'Block') + ' <span class="req">*</span></label><select id="oBlock"><option value="">' + L('लोड हो रहा है…', 'Loading…') + '</option></select>' +
     '<label>' + L('पूरा पता', 'Full address') + ' <span class="req">*</span></label><input id="oAddr" maxlength="150" value="' + esc(o.address || '') + '">' +
     '<label>' + L('पिन कोड', 'Pin code') + ' <span class="req">*</span></label><input id="oPin" inputmode="numeric" maxlength="6" value="' + esc(o.pin || '') + '">' +
+    '<h3 style="margin-top:14px">🤝 ' + L('साझेदारी', 'Partnership') + '</h3><label>' + L('MoU / लिखित सहमति है?', 'MoU / written agreement?') + '</label><div class="seg" id="oMou"><button type="button" data-v="yes" class="' + (o.mou === 'yes' ? 'on' : '') + '">' + L('हाँ', 'Yes') + '</button><button type="button" data-v="no" class="' + (o.mou === 'no' ? 'on' : '') + '">' + L('नहीं', 'No') + '</button></div>' +
+    '<div class="grid2"><div><label>' + L('MoU तारीख', 'MoU date') + '</label><input id="oMouD" type="date" max="' + today() + '" value="' + esc(o.mouDate || '') + '"></div><div><label>' + L('हर साल OJT सीटें', 'OJT seats / year') + '</label><input id="oSeats" type="number" min="0" max="500" inputmode="numeric" value="' + esc(o.seats === undefined ? '' : o.seats) + '"></div></div>' +
+    '<label>' + L('MoU दस्तावेज़ की फ़ोटो (वैकल्पिक)', 'Photo of the MoU (optional)') + '</label><input type="file" id="oMouP" accept="image/*" capture="environment"><div id="oMouPv">' + (o.mouPhoto ? '✓ ' + L('फ़ोटो लगी है', 'photo attached') : '') + '</div>' +
     '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
     bindChips(b); $('#mNo', b).onclick = closeModal;
+    $$('#oMou button', b).forEach(function (x) { x.onclick = function () { $$('#oMou button', b).forEach(function (y) { y.classList.toggle('on', y === x); }); }; });
+    $('#oMouP', b).onchange = function () { var fl = this.files[0]; if (fl) compressImage(fl, 1200, 0.6).then(function (d2) { b._mouPhoto = d2; $('#oMouPv', b).textContent = '✓ ' + L('फ़ोटो लगी है', 'photo attached'); }); };
     fillBlocks($('#oBlock', b), S.profile.district, o.block);
     $('#oPin', b).oninput = function () { this.value = this.value.replace(/\D/g, '').slice(0, 6); };
     $('#mOk', b).onclick = function () {
-      var d = { name: $('#oName', b).value.trim(), owner: $('#oOwner', b).value.trim(), contact: $('#oMob', b).value.trim(), email: $('#oMail', b).value.trim(), otype: $('#oType', b).value, sectors: chipVals(b, 'sec'), offers: chipVals(b, 'off'), block: $('#oBlock', b).value, address: $('#oAddr', b).value.trim(), pin: $('#oPin', b).value.trim() };
+      var mouOn = $('#oMou .on', b);
+      var d = { mou: mouOn ? mouOn.dataset.v : (o.mou || ''), mouDate: $('#oMouD', b).value, seats: $('#oSeats', b).value === '' ? '' : num($('#oSeats', b).value), mouPhoto: b._mouPhoto || o.mouPhoto || '', name: $('#oName', b).value.trim(), owner: $('#oOwner', b).value.trim(), contact: $('#oMob', b).value.trim(), email: $('#oMail', b).value.trim(), otype: $('#oType', b).value, sectors: chipVals(b, 'sec'), offers: chipVals(b, 'off'), block: $('#oBlock', b).value, address: $('#oAddr', b).value.trim(), pin: $('#oPin', b).value.trim() };
       if (!d.name || !d.owner || !d.otype) return toast(L('नाम, संपर्क व्यक्ति और प्रकार भरें', 'Fill name, contact person and type'));
       if (!d.block) return toast(L('ब्लॉक चुनें', 'Select block'));
       if (d.address.length < 5) return toast(L('पूरा पता लिखें', 'Write the full address'));

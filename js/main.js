@@ -10,7 +10,7 @@ function handleRoute() {
   if (!setupDone && ['setup', 'settings', 'comments'].indexOf(top) < 0) { if (S.profile && S.profile.setupDone) { /* masters became incomplete */ } else return route('#setup/1'); }
   $('#bottomnav').classList.toggle('hidden', !setupDone && top === 'setup');
   $$('#bottomnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === top || (top === 'section' && a.dataset.tab === 'dashboard') || (['form', 'checkin'].indexOf(top) >= 0 && a.dataset.tab === 'new') || (top === 'view' && a.dataset.tab === 'forms')); });
-  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin', 'comments', 'timetable'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
+  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin', 'comments', 'timetable', 'comp', 'remedial', 'tracer'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
   try {
     if (top === 'dashboard' || top === '') return viewDashboard();
     if (top === 'forms') return viewForms();
@@ -18,6 +18,9 @@ function handleRoute() {
     if (top === 'masters') return viewMasters();
     if (top === 'comments') return viewComments();
     if (top === 'timetable') return viewTimetable();
+    if (top === 'comp') return viewCompetency(parts[1], decodeURIComponent(parts[2] || ''));
+    if (top === 'remedial') return viewRemedial();
+    if (top === 'tracer') return viewTracer();
     if (top === 'settings') return viewSettings();
     if (top === 'setup') return viewSetup(Number(parts[1]) || 1);
     if (top === 'checkin') return viewCheckin();
@@ -50,8 +53,16 @@ function start() {
   DB.open().then(loadState).then(loadStatic).then(function () { return kvGet('session'); }).then(function (sess) {
     LOGGED_IN = !!(sess && S.user);
     updateTopbar();
-    if (LOGGED_IN && pinEnabled()) { render('<div class="splash">🔒</div>'); showPinLock(handleRoute); } else handleRoute();
-    if (LOGGED_IN) { bootstrap().catch(function () {}).then(function () { return ensureAllCurricula(); }).catch(function () {}); fetchComments(); setTimeout(function () { checkInventory(true); }, 8000); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); }
+    var bg = function () { if (!LOGGED_IN) return; bootstrap().catch(function () {}).then(function () { return ensureAllCurricula(); }).catch(function () {}); fetchComments(); setTimeout(function () { checkInventory(true); }, 8000); syncNow(); maybeNotify(); if (window.queueSummary) window.queueSummary(); afterOpen(); };
+    var go = function () { handleRoute(); bg(); };
+    // v1.8: student details are encrypted – the app opens with the PIN, or else the password
+    if (LOGGED_IN && encOn() && !SEC.dk) {
+      return dkHasPin().then(function (hp) {
+        if (hp && pinEnabled()) { render('<div class="splash">🔒</div>'); showPinLock(go); }
+        else { LOGGED_IN = false; viewLogin(L('सुरक्षा के लिए पासवर्ड डालकर ऐप खोलें (PIN लगाने पर अगली बार सिर्फ़ PIN)', 'Enter your password to open the app (set a PIN to use only the PIN next time)')); }
+      });
+    }
+    if (LOGGED_IN && pinEnabled()) { render('<div class="splash">🔒</div>'); showPinLock(go); } else go();
   }).catch(function (e) {
     render('<div class="alert err">' + L('ऐप शुरू नहीं हो सका: ', 'App could not start: ') + esc(e && e.message) + '<br>' + L('पहली बार ऐप खोलने के लिए इंटरनेट आवश्यक है।', 'Internet is needed to open the app the first time.') + '</div>');
   });

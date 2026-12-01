@@ -28,7 +28,7 @@ function viewLogin(msg) {
 }
 
 function doLogin() {
-  var uid = $('#lUid').value.trim(), pw = $('#lPw').value;
+  var uid = $('#lUid').value.trim(), pw = $('#lPw').value; S._pwKey = pw;
   if (!uid || !pw) return toast(L('यूज़र आईडी और पासवर्ड भरें', 'Enter user ID and password'));
   var btn = $('#lGo'); btn.disabled = true; btn.textContent = L('जाँच हो रही है…', 'Checking…');
   sha256(uid.toLowerCase() + ':' + pw + ':kp-offline').then(function (h) {
@@ -37,7 +37,7 @@ function doLogin() {
       return api('login', { uid: uid, pw: pw }, 30000).then(function (res) {
         if (!res.ok) throw new Error(loginErr(res));
         var go = function (offH) { return finishLogin({ uid: res.user.uid, name: res.user.name, mobile: res.user.mobile, token: res.token, offHash: offH, lastOnline: Date.now(), epoch: String(res.epoch || '0'), pinHash: S.user && S.user.uid.toLowerCase() === res.user.uid.toLowerCase() ? S.user.pinHash : null }); };
-        if (res.mustChange) return forcePwChange(uid, pw, res.token, res.user.uid).then(function (np) { return sha256(uid.toLowerCase() + ':' + np + ':kp-offline'); }).then(go);
+        if (res.mustChange) return forcePwChange(uid, pw, res.token, res.user.uid).then(function (np) { S._pwKey = np; return sha256(uid.toLowerCase() + ':' + np + ':kp-offline'); }).then(go);
         return go(h);
       }, function (e) { if (e && e.message && e.message.indexOf(' ') > 0) throw e; return offlineLogin(uid, h); });
     }
@@ -91,13 +91,23 @@ function finishLogin(u, offline) {
     // server data was reset (or app upgraded from v1.0): start this phone fresh, unsynced old data is dropped
     p = DB.clearData().then(function () { return kvSet('profile', null); }).then(loadState);
   }
+  var fresh = false;
   return p.then(function () {
     S.user = u; S.authError = false; S._revoked = false;
     return kvSet('user', u).then(function () { return kvSet('session', true); });
   }).then(function () {
+    // v1.8: open (or create) the phone's encryption key with the password; old unreadable copies are downloaded again
+    var pw = S._pwKey; S._pwKey = null;
+    return dkLoadPw(u.uid, pw).then(function (ok) {
+      if (ok) return reloadStudents();
+      fresh = true; return DB.clear('students').then(function () { S.students = []; });
+    });
+  }).then(function () {
+    if (fresh && !offline && !u.demo) return restoreFromServer(true);
+  }).then(function () {
     if (!offline && !u.demo && !S.forms.length) return restoreFromServer(true);
   }).then(function () { return u.demo ? null : bootstrap().catch(function () {}); }).then(function () { return ensureAllCurricula().catch(function () {}); })
-    .then(function () { LOGGED_IN = true; toast(L('स्वागत है, ', 'Welcome, ') + (S.profile && S.profile.name || u.name)); route(isSetupDone() ? '#dashboard' : '#setup/1'); syncNow(); fetchComments(); });
+    .then(function () { LOGGED_IN = true; toast(L('स्वागत है, ', 'Welcome, ') + (S.profile && S.profile.name || u.name)); route(isSetupDone() ? '#dashboard' : '#setup/1'); syncNow(); fetchComments(); afterOpen(); });
 }
 
 function restoreFromServer(silent, params) {
@@ -105,7 +115,7 @@ function restoreFromServer(silent, params) {
     if (!res.ok || !res.data) return;
     var d = res.data;
     var localPending = {}; S.forms.forEach(function (f) { if (f.sync !== 'synced') localPending[f.id] = 1; });
-    var forms = (d.sessions || []).concat(d.activities || []).filter(function (f) { return !localPending[f.id]; }).map(function (f) { f.sync = 'synced'; return f; });
+    var forms = (d.sessions || []).concat(d.activities || []).concat(d.records || []).filter(function (f) { return !localPending[f.id]; }).map(function (f) { f.sync = 'synced'; return f; });
     var chk = (d.checkins || []).map(function (c) { c.sync = 'synced'; return c; });
     return Promise.all([
       d.profile && !S.profile ? kvSet('profile', d.profile) : null,

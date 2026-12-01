@@ -106,3 +106,7 @@ table.t td.exp{background:#fbfaf7!important;padding:12px}
   .card,.kpi{box-shadow:none;border:1px solid #ddd;break-inside:avoid} .tw{max-height:none;overflow:visible} .printf{display:block!important}
 }
 .printf{display:none;font-size:.75rem;color:var(--muted)}
+/* v1.8 */
+.qgroups .qg{padding:12px}.qg-h{display:flex;justify-content:space-between;font-weight:600;margin-bottom:6px}.qg-h b{font-size:1.2rem}
+.qg-r{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-left:4px solid var(--line,#ddd);margin:3px 0;cursor:pointer;font-size:.85rem;border-radius:4px}.qg-r:hover{background:rgba(0,0,0,.04)}
+.brief-r{padding:8px 0;border-bottom:1px solid var(--line,#eee)}

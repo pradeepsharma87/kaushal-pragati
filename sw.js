@@ -1,6 +1,6 @@
 /* Kaushal Pragati – service worker (offline app shell) */
-var VERSION = 'kp-v1.7.0';
-var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/core.js', 'js/engine.js', 'js/calc.js', 'js/diary.js', 'js/activity.js', 'js/setup.js', 'js/forms.js', 'js/views.js', 'js/main.js',
+var VERSION = 'kp-v1.9.0';
+var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/core.js', 'js/engine.js', 'js/calc.js', 'js/diary.js', 'js/activity.js', 'js/secure.js', 'js/v18.js', 'js/c19.js', 'js/setup.js', 'js/forms.js', 'js/views.js', 'js/main.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'data/jobroles.json', 'data/vtps.json', 'data/schools.json'];
 
 self.addEventListener('install', function (e) {
@@ -14,7 +14,8 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;                                   // API calls (POST) go straight to network
   if (url.hostname.indexOf('script.google') >= 0 || url.hostname.indexOf('googleusercontent') >= 0 || url.hostname.indexOf('drive.google') >= 0) return;
   var sameOrigin = url.origin === self.location.origin;
-  if (sameOrigin && (url.pathname.indexOf('/admin/') >= 0 || url.pathname.indexOf('/dashboard/') >= 0)) return;   // Admin & Dashboard apps are online-only: always fresh
+  if (sameOrigin && (url.pathname.indexOf('/admin/') >= 0 || url.pathname.indexOf('/dashboard/') >= 0 || url.pathname.indexOf('/verify/') >= 0)) return;   // Admin & Dashboard apps are online-only: always fresh
+  if (/\/(admin|dashboard|verify)\//.test(req.referrer || '')) return;   // v1.8: their CDN files (Chart.js, SheetJS) are not handled by the VT app's worker
   if (sameOrigin || /fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr\.net/.test(url.hostname)) {
     // cache first, refresh in background (stale-while-revalidate)
     e.respondWith(caches.open(VERSION).then(function (c) {
