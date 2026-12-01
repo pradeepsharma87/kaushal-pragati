@@ -10,7 +10,7 @@ function modal(html, mount) { $('#modalBox').innerHTML = html; $('#modal').class
 function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
 function confirmBox(title, body, ok, cls) { return new Promise(function (res) { modal('<h2>' + esc(title) + '</h2><div>' + body + '</div><div class="btns"><button class="btn ghost" id="cNo">रद्द करें</button><button class="btn ' + (cls || '') + '" id="cOk">' + esc(ok || 'ठीक है') + '</button></div>', function (b) { $('#cNo', b).onclick = function () { closeModal(); res(false); }; $('#cOk', b).onclick = function () { closeModal(); res(true); }; }); }); }
 function render(h) { $('#main').innerHTML = h; }
-var ERR = { wrong: 'ID या पासवर्ड गलत है', auth: 'सत्र समाप्त – दोबारा लॉगिन करें', forbidden: 'यह काम सिर्फ़ Super Admin कर सकते हैं', short: 'पासवर्ड बहुत छोटा है', uid: 'User ID सही नहीं (कम से कम 3 अक्षर, "-" नहीं)', role: 'भूमिका चुनें', self: 'आप अपनी ही Super Admin भूमिका/सक्रियता नहीं बदल सकते', password: 'नए user के लिए पासवर्ड ज़रूरी है', code: 'कोड ज़रूरी है', server: 'सर्वर त्रुटि' };
+var ERR = { wrong: 'ID या पासवर्ड गलत है', auth: 'सत्र समाप्त – दोबारा लॉगिन करें', forbidden: 'यह काम सिर्फ़ Super Admin कर सकते हैं', short: 'पासवर्ड बहुत छोटा है', uid: 'User ID सही नहीं (कम से कम 3 अक्षर, "-" नहीं)', role: 'भूमिका चुनें', self: 'आप अपनी ही Super Admin भूमिका/सक्रियता नहीं बदल सकते', password: 'नए user के लिए पासवर्ड ज़रूरी है', code: 'कोड ज़रूरी है', server: 'सर्वर त्रुटि', inactive: 'यह खाता निष्क्रिय है – Super Admin से संपर्क करें', dormant: 'खाता लंबे समय से इस्तेमाल नहीं हुआ, इसलिए निष्क्रिय किया गया – Super Admin से सक्रिय करवाएँ', locked: 'बहुत बार गलत पासवर्ड – खाता कुछ मिनट के लिए बंद है', weak: 'पासवर्ड कमज़ोर है (कम से कम 8 अक्षर, अक्षर व अंक दोनों, पुराना/ID नहीं)' };
 
 var A = { user: null, token: null, tab: 'home', rules: null, lists: null, roles: null, cur: null, curCode: null, users: null, districts: null, vtps: null };
 function api(action, body) {
@@ -19,7 +19,19 @@ function api(action, body) {
   return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); })
     .then(function (j) { if (j.error === 'auth' && action !== 'adminLogin') { logout(); throw new Error(ERR.auth); } return j; });
 }
-function fail(r) { toast((r && (r.error === 'range' ? r.message : ERR[r.error] || r.message || r.error)) || 'नेटवर्क त्रुटि', 5000); }
+function fail(r) { toast((r && (r.error === 'range' ? r.message : r.error === 'locked' && r.minutes ? 'बहुत बार गलत पासवर्ड – खाता ' + r.minutes + ' मिनट के लिए बंद है' : r.error === 'wrong' && r.left !== undefined && r.left <= 3 ? ERR.wrong + ' · बचे प्रयास: ' + r.left : ERR[r.error] || r.message || r.error)) || 'नेटवर्क त्रुटि', 5000); }
+/* v1.7: first login with a password set by Super Admin → own new password before anything else */
+function mustChangeModal(oldPw, done) {
+  modal('<h2>🔑 नया पासवर्ड बनाएँ</h2><p class="small">आपका पासवर्ड Super Admin ने बनाया था – आगे बढ़ने से पहले अपना नया पासवर्ड बनाएँ।</p><label>नया पासवर्ड (कम से कम 8 अक्षर, अक्षर व अंक)</label><input id="mcN" type="password" autocomplete="new-password"><label>दोबारा</label><input id="mcN2" type="password" autocomplete="new-password"><div class="btns"><button class="btn ghost" id="mcNo">लॉगआउट</button><button class="btn" id="mcOk">सहेजें</button></div>', function (b) {
+    $('#mcNo', b).onclick = function () { closeModal(); logout(); };
+    $('#mcOk', b).onclick = function () {
+      var n = $('#mcN', b).value; if (n !== $('#mcN2', b).value) return toast('दोनों पासवर्ड मेल नहीं खाते');
+      if (n.length < 8 || !/\d/.test(n) || !/[A-Za-z]/.test(n)) return toast(ERR.weak);
+      api('adminChangePassword', { oldPw: oldPw, newPw: n }).then(function (r) { if (!r.ok) return fail(r); closeModal(); toast('पासवर्ड बदला ✓'); done(); });
+    };
+  });
+  $('#modal').onclick = null;
+}
 
 /* ---------------- login ---------------- */
 function viewLogin(msg) {
@@ -34,15 +46,17 @@ function viewLogin(msg) {
     var b = $('#lGo'); b.disabled = true; b.textContent = 'जाँच…';
     api('adminLogin', { uid: $('#lU').value.trim(), pw: $('#lP').value }).then(function (r) {
       if (!r.ok) { b.disabled = false; b.textContent = 'लॉगिन'; return fail(r); }
-      A.user = r.user; A.token = r.token; sessionStorage.setItem('kp_admin', JSON.stringify({ user: r.user, token: r.token }));
-      start();
+      A.user = r.user; A.token = r.token;
+      var pw0 = $('#lP').value, fin = function () { sessionStorage.setItem('kp_admin', JSON.stringify({ user: r.user, token: A.token })); start(); };
+      if (r.mustChange) return mustChangeModal(pw0, fin);
+      fin();
     }).catch(function () { b.disabled = false; b.textContent = 'लॉगिन'; toast('नेटवर्क त्रुटि'); });
   }
 }
 function logout() { sessionStorage.removeItem('kp_admin'); A.user = null; A.token = null; viewLogin(); }
 
 /* ---------------- shell ---------------- */
-var TABS = [['home', 'अवलोकन'], ['rules', 'गणना नियम'], ['lists', 'सूचियाँ'], ['cur', 'पाठ्यक्रम'], ['users', 'Users व अनुमतियाँ'], ['log', 'बदलाव लॉग'], ['me', 'मेरा पासवर्ड']];
+var TABS = [['home', 'अवलोकन'], ['rules', 'गणना नियम'], ['lists', 'सूचियाँ'], ['cur', 'पाठ्यक्रम'], ['users', 'Users व अनुमतियाँ'], ['log', 'बदलाव लॉग'], ['logins', 'लॉगिन लॉग'], ['me', 'मेरा पासवर्ड']];
 function start() {
   $('#who').textContent = A.user.name + ' · ' + A.user.role;
   $('#logoutBtn').classList.remove('hidden'); $('#logoutBtn').onclick = logout;
@@ -53,7 +67,7 @@ function show() {
   var nav = '<div class="anav">' + TABS.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (A.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div id="body"><p class="muted">लोड हो रहा है…</p></div>';
   render(nav);
   $$('.anav button').forEach(function (b) { b.onclick = function () { A.tab = b.dataset.t; show(); }; });
-  ({ home: tabHome, rules: tabRules, lists: tabLists, cur: tabCur, users: tabUsers, log: tabLog, me: tabMe })[A.tab]();
+  ({ home: tabHome, rules: tabRules, lists: tabLists, cur: tabCur, users: tabUsers, log: tabLog, logins: tabLogins, me: tabMe })[A.tab]();
 }
 function body(h) { $('#body').innerHTML = h; }
 function fmtVer(v) { var d = new Date(Number(v)); return !v || isNaN(d) ? '—' : d.toLocaleString('en-IN'); }
@@ -277,11 +291,14 @@ function tabUsers() {
   Promise.all([api('adminUsers'), loadRefs()]).then(function (r) {
     var u = r[0]; if (!u.ok) return fail(u); A.users = u;
     body('<div class="card"><div class="row between"><h2 style="margin:0">डैशबोर्ड / Admin users</h2><button class="btn teal sm" id="uAddA">+ नया user</button></div><div class="scroll-x"><table class="tbl"><tr><th>User ID</th><th>नाम</th><th>भूमिका</th><th>दायरा</th><th>सक्रिय</th><th>अंतिम लॉगिन</th><th></th></tr>' +
-      u.admins.map(function (x) { return '<tr><td>' + esc(x.uid) + '</td><td>' + esc(x.name) + '</td><td>' + esc(ROLE_LABEL[x.role] || x.role) + '</td><td class="small">' + esc(x.scope) + '</td><td>' + (x.active ? 'हाँ' : 'नहीं') + '</td><td class="small">' + esc(x.lastLogin) + '</td><td><button class="btn ghost sm" data-ea="' + esc(x.uid) + '">✎</button></td></tr>'; }).join('') + '</table></div>' +
+      u.admins.map(function (x) { return '<tr><td>' + esc(x.uid) + '</td><td>' + esc(x.name) + '</td><td>' + esc(ROLE_LABEL[x.role] || x.role) + '</td><td class="small">' + esc(x.scope) + '</td><td>' + (x.active ? 'हाँ' : 'नहीं') + (x.locked ? ' <span class="badge void">🔒 लॉक</span>' : '') + (x.must ? ' <span class="badge draft">पासवर्ड बदलना बाकी</span>' : '') + (x.active && x.role !== 'SuperAdmin' && x.idleDays !== null && x.idleDays > x.dormantDays - 7 ? ' <span class="badge pending">' + x.idleDays + ' दिन से उपयोग नहीं</span>' : '') + '</td><td class="small">' + esc(x.lastLogin) + '</td><td class="nowrap"><button class="btn ghost sm" data-ea="' + esc(x.uid) + '">✎</button>' + (x.locked ? ' <button class="btn ghost sm" data-unlock="admin|' + esc(x.uid) + '">🔓</button>' : '') + '</td></tr>'; }).join('') + '</table></div>' +
+      '<p class="tiny muted">जो खाता ' + (u.admins[0] ? u.admins[0].dormantDays : 30) + ' दिन तक इस्तेमाल न हो, वह अगले लॉगिन पर अपने-आप निष्क्रिय हो जाता है (Super Admin को छोड़कर) – दोबारा सक्रिय करने के लिए ✎ से "सक्रिय" चुनें।</p>' +
       '<p class="tiny muted">राज्य दर्शक = पूरा राज्य · ज़िला दर्शक = चुने हुए ज़िले · VTP दर्शक = चुना हुआ VTP। दर्शक सिर्फ़ डैशबोर्ड App देखते हैं।</p></div>' +
       '<div class="card"><div class="row between"><h2 style="margin:0">VT खाते (कौशल प्रगति ऐप)</h2><button class="btn teal sm" id="uAddV">+ नया VT</button></div><div class="scroll-x"><table class="tbl"><tr><th>User ID</th><th>नाम</th><th>मोबाइल</th><th>सक्रिय</th><th>अंतिम लॉगिन</th><th></th></tr>' +
-      u.vts.map(function (x) { return '<tr><td>' + esc(x.uid) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.mobile) + '</td><td>' + (x.active ? 'हाँ' : 'नहीं') + (x.pending ? ' <span class="badge draft">पहला लॉगिन बाकी</span>' : '') + '</td><td class="small">' + esc(x.lastLogin) + '</td><td><button class="btn ghost sm" data-ev2="' + esc(x.uid) + '">✎</button></td></tr>'; }).join('') + '</table></div>' +
-      '<p class="tiny muted">पासवर्ड बदलने या निष्क्रिय करने पर उस user के सभी फ़ोन/ब्राउज़र लॉग-आउट हो जाते हैं।</p></div>');
+      u.vts.map(function (x) { return '<tr><td>' + esc(x.uid) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.mobile) + '</td><td>' + (x.active ? 'हाँ' : 'नहीं') + (x.pending ? ' <span class="badge draft">पहला लॉगिन बाकी</span>' : '') + (x.must ? ' <span class="badge draft">पासवर्ड बदलना बाकी</span>' : '') + (x.locked ? ' <span class="badge void">🔒 लॉक</span>' : '') + '</td><td class="small">' + esc(x.lastLogin) + '<br><span class="tiny muted">' + x.devices + ' डिवाइस' + (x.revokedAt ? ' · सब लॉगआउट: ' + esc(x.revokedAt) : '') + '</span></td><td class="nowrap"><button class="btn ghost sm" data-ev2="' + esc(x.uid) + '">✎</button> ' + (x.locked ? '<button class="btn ghost sm" data-unlock="vt|' + esc(x.uid) + '">🔓</button> ' : '') + '<button class="btn ghost sm" data-lall="' + esc(x.uid) + '" title="सभी डिवाइस से लॉगआउट">⎋ सब डिवाइस</button></td></tr>'; }).join('') + '</table></div>' +
+      '<p class="tiny muted">पासवर्ड बदलने या निष्क्रिय करने पर उस user के सभी फ़ोन/ब्राउज़र लॉग-आउट हो जाते हैं। "⎋ सब डिवाइस" – फ़ोन खो जाए या किसी और के पास हो तो: हर फ़ोन पर दोबारा इंटरनेट के साथ लॉगिन करना होगा (फ़ोन का डेटा सुरक्षित रहता है)। Admin द्वारा बनाया/बदला पासवर्ड पहले लॉगिन पर VT को बदलना होगा।</p></div>');
+    $$('[data-unlock]').forEach(function (b) { b.onclick = function () { var k = b.dataset.unlock.split('|'); api('adminUnlock', { kind: k[0], uid2: k[1] }).then(function (s2) { if (!s2.ok) return fail(s2); toast('अनलॉक ✓'); tabUsers(); }); }; });
+    $$('[data-lall]').forEach(function (b) { b.onclick = function () { confirmBox('सभी डिवाइस से लॉगआउट?', '<p><b>' + esc(b.dataset.lall) + '</b> हर फ़ोन/ब्राउज़र से लॉगआउट हो जाएगा और बिना इंटरनेट लॉगिन भी बंद होगा। फ़ोन में बचा डेटा सुरक्षित रहेगा और दोबारा लॉगिन पर sync होगा।</p>', 'हाँ, लॉगआउट करें', 'red').then(function (ok) { if (ok) api('adminVtLogoutAll', { uid2: b.dataset.lall }).then(function (s2) { if (!s2.ok) return fail(s2); toast('सभी डिवाइस से लॉगआउट ✓'); tabUsers(); }); }); }; });
     $('#uAddA').onclick = function () { userModal('admin', null); };
     $('#uAddV').onclick = function () { userModal('vt', null); };
     $$('[data-ea]').forEach(function (b) { b.onclick = function () { userModal('admin', u.admins.filter(function (x) { return x.uid === b.dataset.ea; })[0]); }; });
@@ -333,12 +350,27 @@ function tabLog() {
   }).catch(function (e) { toast(e.message); });
 }
 
+/* ---------------- v1.7: login log (VT app, Admin app, Dashboard) ---------------- */
+function tabLogins() {
+  api('adminLoginLog', { limit: 800 }).then(function (r) {
+    if (!r.ok) return fail(r);
+    var f = A.logF || '', rows = r.rows.filter(function (x) { return !f || (f === 'fail' ? !/^ok$|changed/.test(x[4]) : x[1] === f); });
+    var fails = r.rows.filter(function (x) { return /wrong|locked/.test(x[4]); }), byU = {}; fails.forEach(function (x) { byU[x[2]] = (byU[x[2]] || 0) + 1; });
+    var top = Object.keys(byU).sort(function (a, b) { return byU[b] - byU[a]; }).slice(0, 5);
+    body('<div class="card"><div class="row"><select id="gL" style="max-width:240px">' + [['', 'सभी'], ['VT app', 'VT ऐप'], ['Admin app', 'Admin ऐप'], ['Dashboard', 'डैशबोर्ड'], ['fail', 'सिर्फ़ असफल/लॉक']].map(function (o) { return opt(o[0], o[1], f); }).join('') + '</select><span class="small muted grow">' + rows.length + ' प्रविष्टियाँ (नवीनतम पहले)</span></div>' +
+      (top.length ? '<div class="alert small">सबसे ज़्यादा गलत प्रयास: ' + top.map(function (u2) { return esc(u2) + ' (' + byU[u2] + ')'; }).join(', ') + '</div>' : '') +
+      '<div class="scroll-x" style="margin-top:8px"><table class="tbl"><tr><th>समय</th><th>ऐप</th><th>User</th><th>भूमिका</th><th>परिणाम</th><th>विवरण</th></tr>' +
+      rows.map(function (x) { return '<tr' + (/wrong|locked|dormant|inactive/.test(x[4]) ? ' style="color:var(--red)"' : '') + '>' + x.map(function (c) { return '<td class="small">' + esc(String(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div></div>');
+    $('#gL').onchange = function () { A.logF = this.value; tabLogins(); };
+  }).catch(function (e) { toast(e.message); });
+}
+
 /* ---------------- my password ---------------- */
 function tabMe() {
   var html = '<div class="card" style="max-width:480px"><h2>मेरा पासवर्ड बदलें</h2><label>पुराना पासवर्ड</label><input id="pO" type="password"><label>नया पासवर्ड (कम से कम 8 अक्षर)</label><input id="pN" type="password"><label>नया पासवर्ड दोबारा</label><input id="pN2" type="password"><div class="btns"><button class="btn" id="pGo">बदलें</button></div></div>';
   if ($('#body')) body(html); else render(html);
   $('#pGo').onclick = function () {
-    if ($('#pN').value.length < 8) return toast('कम से कम 8 अक्षर');
+    if ($('#pN').value.length < 8 || !/\d/.test($('#pN').value) || !/[A-Za-z]/.test($('#pN').value)) return toast(ERR.weak);
     if ($('#pN').value !== $('#pN2').value) return toast('दोनों नए पासवर्ड मेल नहीं खाते');
     api('adminChangePassword', { oldPw: $('#pO').value, newPw: $('#pN').value }).then(function (r) { if (!r.ok) return fail(r); toast('पासवर्ड बदला ✓'); });
   };

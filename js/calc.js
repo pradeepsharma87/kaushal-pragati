@@ -23,7 +23,7 @@ function sessionsOf(sec, exceptId) {
     .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.created || 0) - (b.created || 0); });
 }
 function activitiesOf(sec, atype) {
-  return S.forms.filter(function (f) { return f.type === 'activity' && f.status === 'submitted' && f.secId === sec.id && (!atype || f.atype === atype); });
+  return S.forms.filter(function (f) { return f.type === 'activity' && f.status === 'submitted' && f.stage !== 'plan' && f.secId === sec.id && (!atype || f.atype === atype); });
 }
 function losOf(sec) { var c = S.cur[sec.jr]; return c ? c.los.filter(function (l) { return l.c === Number(sec.cls) && l.active !== false; }) : []; }
 function eventsOf(sec) { var c = S.cur[sec.jr]; return c ? c.events.filter(function (e) { return e.c === Number(sec.cls); }) : []; }

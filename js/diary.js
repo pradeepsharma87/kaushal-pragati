@@ -38,9 +38,11 @@ function pendingDays() {
 }
 /* suggestions for the LO picker: LOs going on (latest first) and the next LO of each part */
 function loSuggest(sec, tab) {
-  var going = tab.order.filter(function (id) { var x = tab.map[id]; return x.n > 0 && !x.verified; }).sort(function (a, b) { var A1 = tab.map[a], B1 = tab.map[b]; if (A1.claimed !== B1.claimed) return A1.claimed ? 1 : -1; return (B1.lastDate || '') < (A1.lastDate || '') ? -1 : 1; });
+  var byLast = function (a, b) { return (tab.map[b].lastDate || '') < (tab.map[a].lastDate || '') ? -1 : 1; };
+  var going = tab.order.filter(function (id) { var x = tab.map[id]; return x.n > 0 && !x.claimed; }).sort(byLast);
+  var unver = tab.order.filter(function (id) { var x = tab.map[id]; return x.claimed && !x.verified; }).sort(byLast);
   var next = ['B', 'A'].map(function (p) { return tab.order.filter(function (id) { var x = tab.map[id]; return x.lo.p === p && x.n === 0; })[0]; }).filter(Boolean);
-  return { going: going, next: next };
+  return { going: going.length ? going : [], unver: unver, next: next };
 }
 function loShort(lo) { return lo.p + '-' + lo.u + '.' + lo.n; }
 
@@ -57,7 +59,7 @@ function diaryBlock() {
     var hint = '';
     var tab = S.cur[x.sec.jr] ? loTable(x.sec) : null;
     if (tab) {
-      var sg = loSuggest(x.sec, tab), id = sg.going[0], m = id && tab.map[id];
+      var sg = loSuggest(x.sec, tab), id = sg.going[0] || sg.unver[0], m = id && tab.map[id];
       if (m) { var tl = Math.max(0, m.plan.th - m.thA), pl = Math.max(0, m.plan.pr - m.prA); hint = L('जारी: ', 'Going: ') + loShort(m.lo) + ' (' + (tl > 0.05 ? L('थ्योरी ', 'theory ') + r1(tl) + L(' घं.', ' h') : '') + (tl > 0.05 && pl > 0.05 ? ', ' : '') + (pl > 0.05 ? L('प्रैक्टिकल ', 'practical ') + r1(pl) + L(' घं.', ' h') : '') + (tl <= 0.05 && pl <= 0.05 ? L('घंटे पूरे – पूर्ण करें?', 'hours done – complete?') : L(' बाकी', ' left')) + ')'; }
       else if (sg.next[0]) hint = L('अगला: ', 'Next: ') + loShort(tab.map[sg.next[0]].lo);
     }

@@ -35,17 +35,47 @@ function doLogin() {
     if (!apiReady()) return finishLogin({ uid: uid.toUpperCase(), name: uid, mobile: '', token: 'demo', offHash: h, lastOnline: Date.now(), demo: true });
     if (isOnline()) {
       return api('login', { uid: uid, pw: pw }, 30000).then(function (res) {
-        if (!res.ok) throw new Error(res.error === 'inactive' ? L('यह खाता निष्क्रिय है', 'This account is inactive') : L('यूज़र आईडी या पासवर्ड गलत है', 'Wrong user ID or password'));
-        return finishLogin({ uid: res.user.uid, name: res.user.name, mobile: res.user.mobile, token: res.token, offHash: h, lastOnline: Date.now(), epoch: String(res.epoch || '0'), pinHash: S.user && S.user.uid.toLowerCase() === res.user.uid.toLowerCase() ? S.user.pinHash : null });
+        if (!res.ok) throw new Error(loginErr(res));
+        var go = function (offH) { return finishLogin({ uid: res.user.uid, name: res.user.name, mobile: res.user.mobile, token: res.token, offHash: offH, lastOnline: Date.now(), epoch: String(res.epoch || '0'), pinHash: S.user && S.user.uid.toLowerCase() === res.user.uid.toLowerCase() ? S.user.pinHash : null }); };
+        if (res.mustChange) return forcePwChange(uid, pw, res.token, res.user.uid).then(function (np) { return sha256(uid.toLowerCase() + ':' + np + ':kp-offline'); }).then(go);
+        return go(h);
       }, function (e) { if (e && e.message && e.message.indexOf(' ') > 0) throw e; return offlineLogin(uid, h); });
     }
     return offlineLogin(uid, h);
   }).catch(function (e) { btn.disabled = false; btn.textContent = L('लॉगिन करें', 'Log in'); toast(e.message || String(e), 4000); });
 }
 
+function loginErr(res) {
+  if (res.error === 'inactive') return L('यह खाता निष्क्रिय है', 'This account is inactive');
+  if (res.error === 'locked') return L('बहुत बार गलत पासवर्ड – खाता ' + (res.minutes || 15) + ' मिनट के लिए बंद है। बाद में कोशिश करें या एडमिन से संपर्क करें।', 'Too many wrong passwords – account locked for ' + (res.minutes || 15) + ' minutes. Try later or contact the admin.');
+  return L('यूज़र आईडी या पासवर्ड गलत है', 'Wrong user ID or password') + (res.left !== undefined && res.left <= 3 ? ' · ' + L('बचे प्रयास: ', 'attempts left: ') + res.left : '');
+}
+/* first login with a password set by the admin: a new password must be chosen before using the app */
+function forcePwChange(uid, oldPw, token, serverUid) {
+  return new Promise(function (res, rej) {
+    modal('<h2>🔑 ' + L('नया पासवर्ड बनाएँ', 'Set a new password') + '</h2><p class="small">' + L('पहली बार लॉगिन (या एडमिन द्वारा बदला गया पासवर्ड) – सुरक्षा के लिए अपना नया पासवर्ड बनाएँ।', 'First login (or password set by the admin) – choose your own new password for safety.') + '</p>' +
+      '<label>' + L('नया पासवर्ड (कम से कम 6 अक्षर, अंक सहित)', 'New password (min 6 chars, with a digit)') + '</label><input id="fpN" type="password" autocomplete="new-password"><label>' + L('दोबारा लिखें', 'Repeat') + '</label><input id="fpN2" type="password" autocomplete="new-password">' +
+      '<div class="btns"><button class="btn ghost" id="fpNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="fpOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+      $('#fpNo', b).onclick = function () { closeModal(); rej(new Error(L('नया पासवर्ड बनाए बिना लॉगिन नहीं होगा', 'Login needs a new password'))); };
+      $('#fpOk', b).onclick = function () {
+        var n = $('#fpN', b).value, n2 = $('#fpN2', b).value;
+        if (n.length < 6 || !/\d/.test(n)) return toast(L('कम से कम 6 अक्षर और 1 अंक', 'At least 6 characters and 1 digit'));
+        if (n !== n2) return toast(L('दोनों पासवर्ड एक जैसे नहीं', 'Passwords do not match'));
+        if (n === oldPw || n.toLowerCase() === uid.toLowerCase()) return toast(L('पुराना पासवर्ड या यूज़र आईडी नहीं चलेगा', 'Cannot reuse old password or user ID'));
+        this.disabled = true; var btn = this;
+        api('changePassword', { uid: serverUid, token: token, oldPw: oldPw, newPw: n }, 30000).then(function (r) {
+          if (!r.ok) { btn.disabled = false; return toast(r.error === 'weak' ? L('पासवर्ड कमज़ोर है', 'Password too weak') : L('बदल नहीं सका', 'Could not change')); }
+          closeModal(); toast(L('पासवर्ड बदला ✓', 'Password changed ✓')); res(n);
+        }, function () { btn.disabled = false; toast(L('नेटवर्क त्रुटि', 'Network error')); });
+      };
+    });
+    $('#modal').onclick = null;
+  });
+}
 function offlineLogin(uid, h) {
   var u = S.user;
   if (!u || u.uid.toLowerCase() !== uid.toLowerCase()) throw new Error(L('इस फ़ोन पर पहली बार लॉगिन के लिए इंटरनेट चाहिए', 'Internet is needed for the first login on this device'));
+  if (!u.offHash) throw new Error(L('इस फ़ोन पर इंटरनेट के साथ दोबारा लॉगिन करें', 'Log in again with internet on this device'));
   if (u.offHash !== h) throw new Error(L('यूज़र आईडी या पासवर्ड गलत है', 'Wrong user ID or password'));
   if (Date.now() - (u.lastOnline || 0) > CFG.OFFLINE_LOGIN_DAYS * 864e5) throw new Error(L(CFG.OFFLINE_LOGIN_DAYS + ' दिन से online लॉगिन नहीं हुआ – कृपया इंटरनेट चालू करें', 'No online login for ' + CFG.OFFLINE_LOGIN_DAYS + ' days – please connect to the internet'));
   return finishLogin(Object.assign({}, u), true);
@@ -62,7 +92,7 @@ function finishLogin(u, offline) {
     p = DB.clearData().then(function () { return kvSet('profile', null); }).then(loadState);
   }
   return p.then(function () {
-    S.user = u; S.authError = false;
+    S.user = u; S.authError = false; S._revoked = false;
     return kvSet('user', u).then(function () { return kvSet('session', true); });
   }).then(function () {
     if (!offline && !u.demo && !S.forms.length) return restoreFromServer(true);

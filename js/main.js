@@ -59,8 +59,10 @@ function start() {
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       reg.addEventListener('updatefound', function () {
         var nw = reg.installing; if (!nw) return;
-        nw.addEventListener('statechange', function () { if (nw.state === 'installed' && navigator.serviceWorker.controller) toast(L('नया संस्करण तैयार – ऐप दोबारा खोलें', 'New version ready – reopen the app'), 6000); });
+        nw.addEventListener('statechange', function () { if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar(false); });
       });
+      setInterval(function () { if (navigator.onLine) reg.update().catch(function () {}); }, 30 * 60000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden && navigator.onLine) reg.update().catch(function () {}); });
     }).catch(function () {});
   }
 }

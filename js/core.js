@@ -8,7 +8,8 @@ var $$ = function (s, r) { return Array.prototype.slice.call((r || document).que
 var RULE_DEFAULTS = { verify_hours_pct: 50, verify_tick_pct: 60, verify_photo_required: true, verify_practical_pct: 50, credit_cap_pct: 80, pace_green: 90, pace_amber: 70, fast_pct: 130, rush_pct: 50, drag_pct: 150,
   practical_share_warn: 35, remedial_exposure_pct: 65, remedial_consecutive: 3, attendance_warn_pct: 50, age_tolerance: 2, backdate_days: 2, activity_backdate_days: 2, ojt_backdate_days: 90,
   late_hour: 18, max_lo_per_session: 2, w4_theory_streak: 3, checkin_required: true, checkin_gps_required: true, practical_photo_required: true, min_void_reason_chars: 5, field_visit_default: 3,
-  reminder_hours: 48, offline_login_days: 30, pin_idle_min: 5, term_start_default: '04-01', term_end_default: '02-28' };
+  reminder_hours: 48, offline_login_days: 30, pin_idle_min: 5, term_start_default: '04-01', term_end_default: '02-28',
+  exam_min_coverage: 80, visit_gps_required: true, visit_near_km: 1, bulk_backdate_n: 5, login_max_fail: 5, login_lock_min: 15, admin_dormant_days: 30 };
 var RULES = Object.assign({}, RULE_DEFAULTS);
 function R(k) { return RULES[k] !== undefined && RULES[k] !== '' ? RULES[k] : RULE_DEFAULTS[k]; }
 var LIST_DEFAULTS = {
@@ -130,7 +131,7 @@ function apiReady() { return CFG.API_URL && CFG.API_URL.indexOf('http') === 0; }
 function api(action, body, timeoutMs) {
   if (!apiReady()) return Promise.reject(new Error('no_api'));
   var payload = Object.assign({ action: action }, body || {});
-  if (S.user && action !== 'login') { payload.uid = S.user.uid; payload.token = S.user.token; }
+  if (S.user && action !== 'login' && !payload.token) { payload.uid = S.user.uid; payload.token = S.user.token; }
   var ctrl = window.AbortController ? new AbortController() : null;
   var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeoutMs || 45000);
   return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctrl ? ctrl.signal : undefined, redirect: 'follow' })
@@ -138,6 +139,8 @@ function api(action, body, timeoutMs) {
     .then(function (j) {
       clearTimeout(timer);
       if (j && j.error === 'auth') { S.authError = true; updateTopbar(); }
+      if (j && j.error === 'revoked') { forceRelogin(); throw new Error('revoked'); }
+      if (j && j.appLatest && cmpVer(j.appLatest, CFG.APP_VERSION) > 0) showUpdateBar(true);
       if (j && action !== 'bootstrap' && action !== 'login' && S.user && !S.user.demo && ((j.rulesVer && j.rulesVer !== S.rulesVer) || (j.curVer && S.curVer && j.curVer !== S.curVer))) { clearTimeout(S._bt); S._bt = setTimeout(function () { bootstrap(); }, 800); }
       if (j && j.epoch !== undefined && S.user && action !== 'login' && S.user.epoch !== undefined && String(j.epoch) !== String(S.user.epoch)) { dataReset(j.epoch); throw new Error('reset'); }
       return j;
@@ -310,7 +313,8 @@ function saveForm(f) {
   return DB.put('forms', f);
 }
 function submitForm(f) {
-  f.vt = f.vt || S.user.uid; f.status = 'submitted'; f.sync = 'pending'; f.submittedAt = Date.now();
+  f.vt = f.vt || S.user.uid; f.status = 'submitted'; f.sync = 'pending'; f.submittedAt = Date.now(); f.appVer = CFG.APP_VERSION;
+  if (f.photo && String(f.photo).indexOf('data:') === 0) f.phash = photoHash(f.photo);
   return saveForm(f).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: f.id } }); });
 }
 function deleteDraft(id) {
@@ -335,7 +339,7 @@ function modal(html, onMount) {
   m.onclick = function (e) { if (e.target === m) closeModal(); };
   if (onMount) onMount($('#modalBox'));
 }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; $('#modalBox').classList.remove('sheet'); }
 function confirmBox(title, body, okText, okClass) {
   return new Promise(function (res) {
     modal('<h2>' + esc(title) + '</h2><div>' + body + '</div><div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn ' + (okClass || '') + '" id="mOk">' + esc(okText || L('ठीक है', 'OK')) + '</button></div>', function (b) {
@@ -462,4 +466,35 @@ function showPinLock(onOk) {
   }
   box.querySelector('#pinGo').onclick = go; inp.onkeydown = function (e) { if (e.key === 'Enter') go(); };
   box.querySelector('#pinForgot').onclick = function () { S.user.pinHash = null; kvSet('user', S.user).then(function () { return kvSet('session', false); }).then(function () { box.remove(); location.hash = ''; location.reload(); }); };
+}
+
+/* ---------- v1.7: photo fingerprint (same picture used twice is flagged on the dashboard) ---------- */
+function photoHash(str) {
+  var h1 = 0xdeadbeef, h2 = 0x41c6ce57, s2 = String(str).slice(String(str).indexOf(',') + 1);
+  for (var i = 0; i < s2.length; i++) { var ch = s2.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16) + ':' + s2.length;
+}
+/* ---------- v1.7: app update banner ---------- */
+function cmpVer(a, b) { var x = String(a || '0').split('.'), y = String(b || '0').split('.'); for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (Number(x[i]) || 0) - (Number(y[i]) || 0); if (d) return d > 0 ? 1 : -1; } return 0; }
+function showUpdateBar(server) {
+  if (document.getElementById('updBar')) return;
+  var b = document.createElement('div'); b.id = 'updBar'; b.className = 'updbar no-print';
+  b.innerHTML = '<span>⬆ ' + (server ? L('ऐप का नया वर्ज़न उपलब्ध है', 'A new app version is available') : L('नया वर्ज़न तैयार है', 'New version is ready')) + '</span><button class="btn gold sm" id="updGo">' + L('अभी अपडेट करें', 'Update now') + '</button>';
+  document.body.appendChild(b);
+  b.querySelector('#updGo').onclick = function () {
+    this.disabled = true; this.textContent = L('अपडेट हो रहा है…', 'Updating…');
+    var done = function () { location.reload(); };
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(function (r) { return r ? r.update() : null; }).then(function () { setTimeout(done, 1500); }, done); else done();
+  };
+}
+/* ---------- v1.7: "log out from all devices" by the admin ---------- */
+function forceRelogin() {
+  if (!S.user || S._revoked) return; S._revoked = true;
+  S.user.token = ''; S.user.offHash = null; S.user.pinHash = null;   // no offline login on this phone until an online login
+  kvSet('user', S.user).then(function () { return kvSet('session', false); }).then(function () {
+    LOGGED_IN = false;
+    viewLogin(L('आपका खाता सभी डिवाइस से लॉगआउट किया गया है – इंटरनेट के साथ दोबारा लॉगिन करें। इस फ़ोन का डेटा सुरक्षित है।', 'Your account was logged out from all devices – log in again with internet. Data on this phone is safe.'));
+  });
 }

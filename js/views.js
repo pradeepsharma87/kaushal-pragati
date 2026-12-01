@@ -3,7 +3,7 @@
 function statusBadge(f) {
   if (f.status === 'draft') return '<span class="badge draft">' + L('ड्राफ्ट', 'Draft') + '</span>';
   if (f.status === 'void') return '<span class="badge void">Void</span>';
-  return f.sync === 'synced' ? '<span class="badge synced">' + L('Synced ✓', 'Synced ✓') + '</span>' : '<span class="badge pending">' + L('Sync बाकी', 'Sync pending') + '</span>';
+  return (f.stage === 'plan' ? '<span class="badge going">' + L('योजना', 'Plan') + '</span> ' : '') + (f.sync === 'synced' ? '<span class="badge synced">' + L('Synced ✓', 'Synced ✓') + '</span>' : '<span class="badge pending">' + L('Sync बाकी', 'Sync pending') + '</span>');
 }
 function formTitle(f) {
   if (f.type === 'session') return '📘 ' + L('दैनिक सत्र', 'Daily session') + (f.held ? '' : ' – ' + L('नहीं हुआ', 'not held'));
@@ -48,7 +48,7 @@ function viewDashboard() {
     (function () { var oc = (S.comments || []).filter(function (c) { return c.status !== 'Closed'; }), un = oc.filter(function (c) { return !c.reply; }).length; return oc.length ? '<a class="alert" style="display:block;text-decoration:none;color:inherit" href="#comments">💬 <b>' + L('अधिकारियों की टिप्पणियाँ: ', 'Comments from officials: ') + oc.length + '</b>' + (un ? ' · ' + L('जवाब बाकी ', 'reply pending ') + un : '') + ' →</a>' : ''; })() +
     '<div class="card tight row wrap" style="gap:6px"><span class="badge draft">' + L('ड्राफ्ट ', 'Draft ') + cnt.draft + '</span><span class="badge pending">' + L('Sync बाकी ', 'Pending ') + (cnt.pending + S.checkins.filter(function (c) { return c.sync !== 'synced'; }).length) + '</span><span class="badge synced">Synced ' + cnt.synced + '</span><span class="badge void">Void ' + cnt.void + '</span><span class="grow"></span><span class="tiny muted">' + L('अंतिम sync: ', 'Last sync: ') + fmtDT(S.lastSync) + '</span></div>' +
     '<div class="card tight row"><span style="font-size:1.4rem">📍</span><div class="grow">' + (ci ? '<b>' + L('आज Check-in ✓ ', 'Checked in ✓ ') + esc(ci.time) + '</b>' : '<b>' + L('आज Check-in बाकी', 'Check-in pending') + '</b>') + '<div class="tiny muted">' + L('कुल Check-in दिवस: ', 'Total check-in days: ') + vtCheckinDays() + '</div></div>' + (ci ? '' : '<a class="btn gold sm" href="#checkin">' + L('Check-in करें', 'Check in') + '</a>') + '</div>' +
-    diaryBlock() +
+    weeklySummaryBlock() + diaryBlock() + actDiaryBlock() +
     '<h2>' + L('समग्र प्रगति', 'Overall progress') + '</h2>' +
     '<div class="grid2 grid-k" style="margin-bottom:12px">' +
     kpi(o.cov + '%', L('पाठ्यक्रम कवरेज (A+B)', 'Curriculum coverage (A+B)'), '') +
@@ -71,7 +71,7 @@ function viewDashboard() {
         '<div class="tiny muted" style="margin-top:6px">' + L('विस्तृत रिपोर्ट के लिए टैप करें →', 'Tap for detailed report →') + '</div></div>';
     }).join('') +
     '<div class="btns no-print"><button class="btn ghost" id="dShare">' + L('WhatsApp पर साझा करें', 'Share on WhatsApp') + '</button><button class="btn ghost" id="dPrint">' + L('PDF / प्रिंट', 'PDF / Print') + '</button></div>';
-  render(h); bindDiary();
+  render(h); bindDiary(); bindActDiary();
   $$('[data-open]').forEach(function (c) { c.onclick = function () { route('#section/' + c.dataset.open); }; });
   $('#dPrint').onclick = function () { window.print(); };
   $('#dShare').onclick = function () {
@@ -190,7 +190,14 @@ function viewForm(id) {
       if (f.equip && f.equip.length) r(L('उपकरण', 'Equipment'), esc(f.equip.join(', ')));
     }
   } else {
-    if (f.eventName) r(L('गतिविधि', 'Event'), esc(f.eventName));
+    if (f.stage === 'plan') r(L('चरण', 'Stage'), '<b>' + L('योजना – अभी पूर्ण नहीं', 'Plan – not completed yet') + '</b>');
+    if (f.eventName) r(L('गतिविधि', 'Event'), esc(f.eventName) + (f.reexam ? ' <span class="badge">' + L('पुनः', 're-test') + '</span>' : ''));
+    if (f.units && f.units.length) r(L('इकाइयाँ', 'Units'), f.yearEnd ? L('पूरा पाठ्यक्रम', 'Whole course') : esc(f.units.map(function (k) { return k.replace('|', '-'); }).join(', ')));
+    if (f.cov) r(L('उस दिन पाठ्यक्रम', 'Course covered that day'), f.cov.cov + '% · ' + L('सत्यापित LO ', 'verified LOs ') + f.cov.v + '%');
+    if (f.t1) r(L('समय', 'Time'), esc(f.t1 + ' – ' + f.t2));
+    if (f.saw && f.saw.length) r(L('देखा / सीखा', 'Saw / learnt'), esc(f.saw.join('; ')));
+    if (f.geo) r(L('लोकेशन', 'Location'), f.geo.lat ? '📍 ±' + f.geo.acc + ' m' : '—');
+    if (f.supName) r(L('सुपरवाइज़र', 'Supervisor'), esc(f.supName + ' · ' + (f.supMobile || '')) + (f.rating ? ' · ' + esc({ good: L('अच्छा', 'Good'), ok: L('ठीक', 'OK'), improve: L('सुधार चाहिए', 'Needs improvement') }[f.rating] || f.rating) : ''));
     if (f.atype === 'visit' && f.visitNo) r(L('विज़िट क्रमांक', 'Visit no.'), '#' + f.visitNo + ' / 3');
     if (f.serverDup) r(L('सर्वर चेतावनी', 'Server warning'), '<span style="color:var(--red)">' + L('इसी सेक्शन-तारीख की एक और एंट्री सर्वर पर है: ', 'Another entry for the same section and date exists: ') + esc(f.serverDup) + '</span>');
     r(L('स्थान / संस्था', 'Place / organisation'), esc(f.place)); r(L('वक्ता', 'Resource person'), esc(f.person ? f.person + ' – ' + (f.designation || '') : ''));
@@ -203,10 +210,11 @@ function viewForm(id) {
   r(L('दर्ज', 'Created'), fmtDT(f.created) + (f.late ? ' (' + L('देर से', 'late') + ')' : ''));
   if (f.syncedAt) r('Synced', fmtDT(f.syncedAt));
   render('<h1>' + esc(formTitle(f)) + '</h1><div class="card"><table class="tbl">' + rows.join('') + '</table>' + (f.photo ? '<img class="photo-prev" src="' + esc(f.photo) + '" onerror="this.outerHTML=\'<a href=&quot;' + esc(f.photo) + '&quot; target=&quot;_blank&quot;>' + L('फ़ोटो देखें', 'View photo') + '</a>\'">' : '') + '</div>' +
-    '<div class="btns no-print"><button class="btn ghost" id="vShare">WhatsApp</button><button class="btn ghost" id="vPrint">PDF</button>' + (f.status === 'submitted' ? '<button class="btn red" id="vVoid">Void</button>' : '') + '</div>' +
+    '<div class="btns no-print"><button class="btn ghost" id="vShare">WhatsApp</button><button class="btn ghost" id="vPrint">PDF</button>' + (f.stage === 'plan' && f.status === 'submitted' ? '<button class="btn teal" id="vDone">' + L('पूर्ण करें →', 'Complete →') + '</button>' : '') + (f.status === 'submitted' ? '<button class="btn red" id="vVoid">Void</button>' : '') + '</div>' +
     '<p class="tiny muted center">' + L('सबमिट किए गए फॉर्म डिलीट या बदले नहीं जा सकते।', 'Submitted forms cannot be deleted or edited.') + '</p>');
   $('#vPrint').onclick = function () { window.print(); };
   $('#vShare').onclick = function () { shareText(formTitle(f) + '\n' + fmtDate(f.date) + ' · ' + (sec ? secLabel(sec) : '') + '\n' + S.profile.school + (f.type === 'session' && f.held ? '\n' + f.hours + ' h · ' + f.stype + ' · ' + L('उपस्थिति ', 'Attendance ') + f.present + '/' + f.enrolled + '\n' + f.los.map(function (l) { return loName(loById(sec, l)); }).join('\n') : '')); };
+  var vd = $('#vDone'); if (vd) vd.onclick = function () { route('#form/' + f.atype + '/' + f.id); };
   var v = $('#vVoid'); if (v) v.onclick = function () {
     promptBox(L('यह फॉर्म Void करें?', 'Void this form?'), L('कारण लिखें (रिकॉर्ड शीट में सुरक्षित रहेगा, पर गणना से हट जाएगा)', 'Write a reason (record stays in the sheet but is removed from calculations)'), R('min_void_reason_chars')).then(function (reason) {
       if (!reason) return; voidForm(f.id, reason).then(function () { toast(L('Void किया गया – अब सही एंट्री दोबारा करें', 'Voided – now make the correct entry')); route('#view/' + f.id); });

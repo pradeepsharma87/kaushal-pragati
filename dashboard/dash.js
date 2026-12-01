@@ -18,7 +18,8 @@ function fmtD(iso) { if (!iso) return '—'; var p = String(iso).split('-'); ret
 function sum(a, f) { return a.reduce(function (s, x) { return s + (Number(f(x)) || 0); }, 0); }
 function uniq(a) { var o = {}; a.forEach(function (x) { if (x !== '' && x !== null && x !== undefined) o[x] = 1; }); return Object.keys(o); }
 
-var ERR = { wrong: L('ID या पासवर्ड गलत है', 'Wrong ID or password'), auth: L('सत्र समाप्त – दोबारा लॉगिन करें', 'Session expired – log in again'), forbidden: L('यह आपके दायरे में नहीं है', 'Outside your scope'), text: L('टिप्पणी बहुत छोटी है', 'Comment too short'), owner: L('सिर्फ़ लिखने वाले या Super Admin बंद कर सकते हैं', 'Only the author or Super Admin can close this') };
+var ERR = { wrong: L('ID या पासवर्ड गलत है', 'Wrong ID or password'), auth: L('सत्र समाप्त – दोबारा लॉगिन करें', 'Session expired – log in again'), forbidden: L('यह आपके दायरे में नहीं है', 'Outside your scope'), text: L('टिप्पणी बहुत छोटी है', 'Comment too short'), owner: L('सिर्फ़ लिखने वाले या Super Admin बंद कर सकते हैं', 'Only the author or Super Admin can close this'),
+  inactive: L('यह खाता निष्क्रिय है', 'This account is inactive'), dormant: L('खाता लंबे समय से इस्तेमाल नहीं हुआ, इसलिए निष्क्रिय किया गया – Super Admin से सक्रिय करवाएँ', 'Account unused for long and deactivated – ask the Super Admin to reactivate'), locked: L('बहुत बार गलत पासवर्ड – खाता कुछ मिनट के लिए बंद है', 'Too many wrong passwords – account locked for a few minutes'), weak: L('पासवर्ड कमज़ोर है (कम से कम 8 अक्षर, अक्षर व अंक दोनों)', 'Weak password (min 8 chars, letters and digits)') };
 var A = { user: null, token: null, data: null, page: 'summary', f: {}, charts: {}, photoCache: {}, sub: {} };
 
 function api(action, body) {
@@ -26,7 +27,7 @@ function api(action, body) {
   return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); })
     .then(function (j) { if (j.error === 'auth' && action !== 'adminLogin') { logout(ERR.auth); throw new Error(ERR.auth); } return j; });
 }
-function fail(r) { toast((r && (ERR[r.error] || r.message || r.error)) || L('नेटवर्क त्रुटि', 'Network error'), 4000); }
+function fail(r) { toast((r && (r.error === 'locked' && r.minutes ? L('बहुत बार गलत पासवर्ड – खाता ' + r.minutes + ' मिनट के लिए बंद है', 'Too many wrong passwords – locked for ' + r.minutes + ' min') : r.error === 'wrong' && r.left !== undefined && r.left <= 3 ? ERR.wrong + ' · ' + L('बचे प्रयास: ', 'attempts left: ') + r.left : ERR[r.error] || r.message || r.error)) || L('नेटवर्क त्रुटि', 'Network error'), 5000); }
 
 /* ---------------- login ---------------- */
 function viewLogin(msg) {
@@ -39,9 +40,20 @@ function viewLogin(msg) {
   $('#lP').onkeydown = function (e) { if (e.key === 'Enter') go(); }; $('#lGo').onclick = go;
   function go() {
     var b = $('#lGo'); b.disabled = true;
-    api('adminLogin', { uid: $('#lU').value.trim(), pw: $('#lP').value }).then(function (r) {
+    api('adminLogin', { uid: $('#lU').value.trim(), pw: $('#lP').value, app: 'dash' }).then(function (r) {
       b.disabled = false; if (!r.ok) return fail(r);
-      A.user = r.user; A.token = r.token; sessionStorage.setItem('kp_dash', JSON.stringify({ user: r.user, token: r.token })); load();
+      A.user = r.user; A.token = r.token;
+      var pw0 = $('#lP').value, fin = function () { sessionStorage.setItem('kp_dash', JSON.stringify({ user: r.user, token: A.token })); load(); };
+      if (!r.mustChange) return fin();
+      modal('<h2>🔑 ' + L('नया पासवर्ड बनाएँ', 'Set a new password') + '</h2><p class="small">' + L('पहली बार लॉगिन – आगे बढ़ने से पहले अपना नया पासवर्ड बनाएँ।', 'First login – choose your own new password to continue.') + '</p><label>' + L('नया पासवर्ड (कम से कम 8 अक्षर, अक्षर व अंक)', 'New password (min 8, letters and digits)') + '</label><input id="mcN" type="password"><label>' + L('दोबारा', 'Repeat') + '</label><input id="mcN2" type="password"><div class="btns"><button class="btn ghost" id="mcNo">' + L('लॉगआउट', 'Log out') + '</button><button class="btn" id="mcOk">' + L('सहेजें', 'Save') + '</button></div>', function (bx) {
+        $('#mcNo', bx).onclick = function () { closeModal(); logout(); };
+        $('#mcOk', bx).onclick = function () {
+          var n = $('#mcN', bx).value; if (n !== $('#mcN2', bx).value) return toast(L('दोनों पासवर्ड मेल नहीं खाते', 'Passwords do not match'));
+          if (n.length < 8 || !/\d/.test(n) || !/[A-Za-z]/.test(n)) return toast(ERR.weak);
+          api('adminChangePassword', { oldPw: pw0, newPw: n }).then(function (x) { if (!x.ok) return fail(x); closeModal(); toast(L('पासवर्ड बदला ✓', 'Password changed ✓')); fin(); });
+        };
+      });
+      $('#modal').onclick = null;
     }).catch(function () { b.disabled = false; toast(L('नेटवर्क त्रुटि', 'Network error')); });
   }
 }
@@ -52,13 +64,14 @@ function setLang(l) { LANG = l; localStorage.setItem('kp_dash_lang', l); documen
 function load(keepPage) {
   if (!A.data) $('#app').innerHTML = '<div class="splash">' + L('डेटा लोड हो रहा है…', 'Loading data…') + '</div>';
   return api('dashData').then(function (r) {
-    if (!r.ok) return fail(r);
+    if (!r.ok) { if (!A.data) $('#app').innerHTML = '<div class="splash">' + L('डेटा लोड नहीं हो सका', 'Could not load data') + '<br><span class="small">' + esc(r.message || r.error || '') + '</span><br><br><button class="btn" onclick="load()">↻ ' + L('फिर से कोशिश करें', 'Try again') + '</button> <button class="btn ghost" onclick="logout()">' + L('लॉगआउट', 'Log out') + '</button></div>'; return fail(r); }
     prepare(r.data); A.user = r.data.meta.user || A.user;
     if (!keepPage) { var h = location.hash.slice(1); if (PAGES.some(function (p) { return p[0] === h; })) A.page = h; }
     shell();
   }).catch(function (e) { if (!A.data) $('#app').innerHTML = '<div class="splash">' + esc(e.message) + '<br><button class="btn" onclick="load()">↻</button></div>'; });
 }
 function prepare(D) {
+  ['sections', 'lo', 'pact', 'rem', 'vts', 'weeks', 'sessions', 'acts', 'checkins', 'labs', 'equip', 'orgs', 'experts', 'quality', 'miss', 'comments', 'marks', 'low'].forEach(function (k) { D[k] = D[k] || []; }); D.los = D.los || {}; D.meta = D.meta || {}; D.sup = D.sup || {};
   A.data = D; D.secById = {}; D.sections.forEach(function (s) { s.schoolLabel = (s.school || s.udise) + ' (' + s.udise + ')'; s.vtLabel = s.vt + ' – ' + (s.vtName || ''); s.secLabel = s.jrName + ' · ' + s.cls + '-' + s.sec; D.secById[s.id] = s; });
   D.loBySec = {}; D.lo.forEach(function (r) { (D.loBySec[r[0]] = D.loBySec[r[0]] || []).push(r); });
   D.vtById = {}; D.vts.forEach(function (v) { D.vtById[v.vt] = v; });
@@ -92,7 +105,7 @@ function bindFilters() {
 
 /* ---------------- shell ---------------- */
 var PAGES = [['summary', '▦', 'सारांश व LO स्थिति|Summary & LO status'], ['ranking', '⇅', 'रैंकिंग व शेष सूचियाँ|Ranking & pending'], ['vt', '✔', 'VT अनुपालन व उपचारात्मक|VT compliance & remedial'], ['lab', '⚙', 'VE लैब व उपकरण|VE lab & equipment'],
-  ['trend', '📈', 'साप्ताहिक रुझान|Weekly trend'], ['quality', '⚑', 'डेटा गुणवत्ता|Data quality'], ['profile', '🏫', 'स्कूल / VT प्रोफ़ाइल|School / VT profile'], ['industry', '🏭', 'उद्योग जुड़ाव|Industry linkage'], ['comments', '💬', 'टिप्पणियाँ|Comments']];
+  ['trend', '📈', 'साप्ताहिक रुझान|Weekly trend'], ['quality', '⚑', 'डेटा गुणवत्ता|Data quality'], ['profile', '🏫', 'स्कूल / VT प्रोफ़ाइल|School / VT profile'], ['industry', '🏭', 'उद्योग जुड़ाव|Industry linkage'], ['assess', '📝', 'आकलन व गतिविधियाँ|Assessments & activities'], ['comments', '💬', 'टिप्पणियाँ|Comments']];
 var ROLE = { SuperAdmin: 'Super Admin', StateViewer: 'राज्य दर्शक|State viewer', DistrictViewer: 'ज़िला दर्शक|District viewer', VTPViewer: 'VTP दर्शक|VTP viewer' };
 function shell() {
   var u = A.user, openC = A.data.comments.filter(function (c) { return c.status !== 'Closed'; }).length;
@@ -235,6 +248,9 @@ function showInfo(key) {
     comments: [L('टिप्पणियाँ', 'Comments'), L('<p>अधिकारी सेक्शन पर टिप्पणी लिखते हैं; वह उस VT के ऐप में दिखती है और VT जवाब देता है। लिखने वाले अधिकारी या Super Admin टिप्पणी बंद/फिर से खोल सकते हैं।</p>', '<p>Officials comment on a section; it appears in that VT\'s app and the VT replies. The author or Super Admin can close/reopen.</p>')],
     tt: [L('टाइम-टेबल व सत्र आयोजन', 'Timetable & classes held'), L('<p>VT अपना टाइम-टेबल (किस दिन किस सेक्शन के कितने पीरियड) ऐप में भरता है; बदलाव "कब से लागू" तारीख के साथ।</p><ul><li><b>सत्र आयोजन दर</b> = लगे पीरियड ÷ टाइम-टेबल के पीरियड (टाइम-टेबल भरने की तारीख से)</li><li><b>न लगने के कारण</b>: अवकाश, परीक्षा, VT अवकाश, कार्यक्रम, आधा दिन … – पीरियड में</li><li><b>छूटी एंट्री</b>: टाइम-टेबल में कक्षा थी पर ' + RL.backdate_days + ' दिन बाद भी कोई एंट्री नहीं (न "हुआ", न "नहीं हुआ")</li></ul><p>Pace पर अवकाश का असर नहीं डाला जाता (वह सत्र-समय से ही गिना जाता है) – पिछड़ने का कारण यहाँ अलग दिखता है।</p>',
       '<p>VTs record their timetable (periods per day per section), with an effective date.</p><ul><li><b>Classes held rate</b> = periods held ÷ timetabled periods</li><li><b>Reasons not held</b> in periods</li><li><b>Missing entries</b>: a timetabled class with no entry after ' + RL.backdate_days + ' days</li></ul><p>Pace is not adjusted for holidays; reasons are shown separately.</p>')],
+    assess: [L('आकलन व गतिविधियाँ', 'Assessments & activities'), L('<ul><li><b>साल के अंत के आकलन</b> (प्रैक्टिकल परीक्षा, लिखित, वाइवा, पोर्टफ़ोलियो, सिद्धांत परीक्षा) साल में एक बार, पूरे पाठ्यक्रम के होते हैं। उस दिन पाठ्यक्रम कितना पूरा था, वह भी दर्ज होता है; ' + (R.exam_min_coverage || 80) + '% से कम पर फ़्लैग।</li><li><b>CCE</b> कई बार, चुनी हुई इकाइयों का – इकाई-वार औसत अंक दिखते हैं।</li><li><b>औसत अंक %</b> = छात्रों के अंक ÷ अधिकतम अंक। <b>कम अंक</b> = अधिकतम के 33% से कम (सिर्फ़ KP ID)।</li><li>विज़िट/OJT की <b>योजना</b> गिनती में नहीं आती, अलग दिखती है। गतिविधि के घंटे LO प्रगति में नहीं जुड़ते।</li></ul>',
+      '<ul><li><b>Year-end assessments</b> (practical exam, written, viva, portfolio, theory exam) happen once a year for the whole course. Course coverage on that day is recorded; flagged below ' + (R.exam_min_coverage || 80) + '%.</li><li><b>CCE</b> several times for chosen units – unit-wise averages shown.</li><li><b>Average %</b> = marks ÷ max. <b>Low</b> = below 33% of max (KP ID only).</li><li>Visit/OJT <b>plans</b> are not counted as done. Activity hours never add to LO progress.</li></ul>')],
+    photos: [L('साप्ताहिक फ़ोटो जाँच', 'Weekly photo check'), L('<p>पिछले 7 दिन की फ़ोटो (सत्र व गतिविधि) में से हर सप्ताह 12 का एक तय नमूना। हर फ़ोटो खोलकर देखें – सही न लगे तो उसी सेक्शन पर टिप्पणी लिखें। <b>एक ही फ़ोटो दोबारा</b> इस्तेमाल होने पर "दोहराई फ़ोटो" फ़्लैग अपने-आप बनता है।</p>', '<p>A fixed sample of 12 photos (sessions and activities) from the last 7 days, new every week. Open each – if it looks wrong, comment on that section. A <b>photo re-used</b> in two records is flagged automatically.</p>')],
     appdiff: [L('ऐप बनाम सर्वर', 'App vs server'), L('<p>VT का फ़ोन हर sync के बाद अपने आँकड़े भेजता है। सर्वर वही गणना दोबारा करता है। अंतर के आम कारण: फ़ोन पर sync बाकी, पुराना सारांश, दूसरे फ़ोन/VT की एंट्री, नया नियम संस्करण फ़ोन ने अभी नहीं लिया।</p>', '<p>The phone sends its own figures after each sync; the server recalculates. Usual reasons for a difference: pending sync, stale summary, entries from another phone/VT, phone not yet on the new rules version.</p>')]
   }[key] || [key, ''];
   modal('<h2>ⓘ ' + T[0] + '</h2><div class="infotxt small">' + T[1] + '</div><p class="tiny muted">' + L('सीमाएँ Admin App के मौजूदा नियमों से (संस्करण ', 'Thresholds from the current Admin app rules (version ') + fmtDT(A.data.meta.rulesVer) + ').</p><div class="btns"><button class="btn" onclick="closeModal()">' + L('ठीक है', 'OK') + '</button></div>');
