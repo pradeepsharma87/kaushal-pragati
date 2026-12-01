@@ -12,7 +12,7 @@ var RULE_DEFAULTS = { verify_hours_pct: 50, verify_tick_pct: 60, verify_photo_re
 var RULES = Object.assign({}, RULE_DEFAULTS);
 function R(k) { return RULES[k] !== undefined && RULES[k] !== '' ? RULES[k] : RULE_DEFAULTS[k]; }
 var LIST_DEFAULTS = {
-  not_held_reasons: [['Holiday', 'अवकाश', 'Holiday'], ['Exam', 'परीक्षा', 'Exam'], ['VT leave', 'VT अवकाश पर', 'VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर', 'VT on other duty'], ['No students', 'छात्र उपस्थित नहीं', 'No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं', 'Lab not available'], ['Other', 'अन्य', 'Other']],
+  not_held_reasons: [['Holiday', 'अवकाश', 'Holiday'], ['Exam', 'परीक्षा', 'Exam'], ['VT leave', 'VT अवकाश पर', 'VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर', 'VT on other duty'], ['No students', 'छात्र उपस्थित नहीं', 'No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं', 'Lab not available'], ['Event', 'कार्यक्रम / समारोह', 'Function / event'], ['Half day', 'आधा दिन (कक्षा नहीं लगी)', 'Half day (class not held)'], ['Other', 'अन्य', 'Other']],
   lab_reasons: [['Not sanctioned', 'लैब स्वीकृत नहीं', 'Lab not sanctioned'], ['Equipment not received', 'उपकरण नहीं मिले', 'Equipment not received'], ['No room', 'कमरा उपलब्ध नहीं', 'No room available'], ['Under construction', 'लैब निर्माणाधीन', 'Lab under construction'], ['Other', 'अन्य (लिखें)', 'Other (write)']],
   org_types: [['Industry', 'उद्योग / फ़ैक्ट्री', 'Industry / factory'], ['Workshop', 'वर्कशॉप / सर्विस सेंटर', 'Workshop / service centre'], ['Retail', 'दुकान / शोरूम / मॉल', 'Shop / showroom / mall'], ['Office', 'कार्यालय / IT कंपनी', 'Office / IT company'], ['Hospital', 'अस्पताल / क्लिनिक', 'Hospital / clinic'], ['Hotel', 'होटल / रेस्टोरेंट', 'Hotel / restaurant'], ['Farm', 'खेत / डेयरी / कृषि इकाई', 'Farm / dairy / agri unit'], ['Govt', 'सरकारी संस्थान', 'Government institution'], ['Training', 'ITI / प्रशिक्षण संस्थान', 'ITI / training institute'], ['Other', 'अन्य', 'Other']]
 };
@@ -84,18 +84,18 @@ var DB = (function () {
 })();
 
 /* ---------- app state ---------- */
-var S = { comments: [], lists: null, rulesVer: '', curVer: '', user: null, profile: null, sections: [], students: [], equipment: [], checkins: [], forms: [], outbox: [], orgs: [], experts: [], labs: [], cur: {}, schools: null, jobroles: [], vtps: [], syncing: false, lastSync: null, authError: false };
+var S = { days: {}, comments: [], lists: null, rulesVer: '', curVer: '', user: null, profile: null, sections: [], students: [], equipment: [], checkins: [], forms: [], outbox: [], orgs: [], experts: [], labs: [], cur: {}, schools: null, jobroles: [], vtps: [], syncing: false, lastSync: null, authError: false };
 
 function kvGet(k) { return DB.get('kv', k).then(function (r) { return r ? r.v : null; }); }
 function kvSet(k, v) { return DB.put('kv', { id: k, v: v }); }
 
 function loadState() {
-  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('students'), DB.all('equipment'), DB.all('checkins'), DB.all('forms'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync'), DB.all('orgs'), DB.all('experts'), DB.all('labs'), kvGet('rules'), kvGet('jobroles'), kvGet('comments')])
+  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('students'), DB.all('equipment'), DB.all('checkins'), DB.all('forms'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync'), DB.all('orgs'), DB.all('experts'), DB.all('labs'), kvGet('rules'), kvGet('jobroles'), kvGet('comments'), kvGet('days')])
     .then(function (r) {
       S.orgs = r[10]; S.experts = r[11]; S.labs = r[12];
       if (r[13]) { RULES = Object.assign({}, RULE_DEFAULTS, r[13].rules); S.lists = r[13].lists; S.rulesVer = r[13].ver; applyRules(); }
       if (r[14]) { S.serverJobroles = r[14].list; S.curVer = r[14].ver; }
-      S.comments = r[15] || [];
+      S.comments = r[15] || []; S.days = r[16] || {};
       S.user = r[0]; S.profile = r[1]; S.sections = r[2]; S.students = r[3]; S.equipment = r[4]; S.checkins = r[5]; S.forms = r[6];
       S.outbox = r[7].sort(function (a, b) { return a.seq - b.seq; }); S.cur = {}; r[8].forEach(function (c) { S.cur[c.id] = c; }); S.lastSync = r[9];
     });

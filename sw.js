@@ -1,6 +1,6 @@
 /* Kaushal Pragati – service worker (offline app shell) */
-var VERSION = 'kp-v1.5.0';
-var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/core.js', 'js/engine.js', 'js/calc.js', 'js/setup.js', 'js/forms.js', 'js/views.js', 'js/main.js',
+var VERSION = 'kp-v1.6.0';
+var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/core.js', 'js/engine.js', 'js/calc.js', 'js/diary.js', 'js/setup.js', 'js/forms.js', 'js/views.js', 'js/main.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'data/jobroles.json', 'data/vtps.json', 'data/schools.json'];
 
 self.addEventListener('install', function (e) {

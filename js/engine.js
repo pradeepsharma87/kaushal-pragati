@@ -10,15 +10,25 @@ function kpPlan(lo) {
   else if (Math.abs(s - ph) > 0.05) { fix = 'scale'; th = ph * th / s; pr = ph * pr / s; }
   return { ph: ph, th: th, pr: pr, fix: fix, needPr: pr > 0.05 };
 }
+/* period cards (v1.6): each period = one LO + theory / practical / half-half / revision; returns periods per LO */
+function kpCardSplit(cards) {
+  var o = {};
+  (cards || []).forEach(function (c) {
+    if (!c || !c.lo) return; var x = o[c.lo] = o[c.lo] || { th: 0, pr: 0, rev: 0 };
+    if (c.t === 'th') x.th += 1; else if (c.t === 'pr') x.pr += 1; else if (c.t === 'mix') { x.th += 0.5; x.pr += 0.5; } else if (c.t === 'rev') x.rev += 1;
+  });
+  return o;
+}
 /* per-LO hours of one held session: { loId: { th, pr, rev } } */
 function kpSessionSplit(f) {
   var out = {}, los = f.los || [], h = Number(f.hours) || 0, mpp = Number(f.mpp) || 0;
   if (!f.held || !los.length) return out;
-  if (f.stype === 'Revision') { los.forEach(function (id) { out[id] = { th: 0, pr: 0, rev: h / los.length }; }); return out; }
-  if (f.split && mpp) {
-    los.forEach(function (id) { var s = f.split[id] || {}; out[id] = { th: (Number(s.th) || 0) * mpp / 60, pr: (Number(s.pr) || 0) * mpp / 60, rev: 0 }; });
+  var split = f.cards && f.cards.length ? kpCardSplit(f.cards) : f.split;
+  if (split && mpp) {
+    los.forEach(function (id) { var s = split[id] || {}; out[id] = { th: (Number(s.th) || 0) * mpp / 60, pr: (Number(s.pr) || 0) * mpp / 60, rev: (Number(s.rev) || 0) * mpp / 60 }; });
     return out;
   }
+  if (f.stype === 'Revision') { los.forEach(function (id) { out[id] = { th: 0, pr: 0, rev: h / los.length }; }); return out; }
   var share = h / los.length, k = f.stype === 'Practical' ? 1 : f.stype === 'Mixed' ? 0.5 : 0;   // records made before v1.5
   los.forEach(function (id) { out[id] = { th: share * (1 - k), pr: share * k, rev: 0 }; });
   return out;
@@ -46,7 +56,8 @@ function kpLoEngine(los, sessions, R, rosterOn) {
     Object.keys(sp).forEach(function (id) {
       var x = m[id], s = sp[id];
       if (!x) { other.inactive += s.th + s.pr + s.rev; return; }
-      if (s.rev) { x.rev += s.rev; other.rev += s.rev; return; }          // revision: no progress, ticks or status
+      if (s.rev) { x.rev += s.rev; other.rev += s.rev; }                 // revision: no progress, ticks or status
+      if (s.th + s.pr <= 0) return;
       x.thA += s.th; x.prA += s.pr; x.A += s.th + s.pr; x.n++;
       if (!x.first) x.first = f.date; x.lastDate = f.date;
       (f.ticks || []).forEach(function (t) { if (t.indexOf(id + '|') === 0) x.ticks[t] = 1; });

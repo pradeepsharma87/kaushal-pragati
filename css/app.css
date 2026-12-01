@@ -126,3 +126,14 @@ details summary{cursor:pointer;font-weight:700;padding:6px 0}
   main{max-width:none}
 }
 .grid2>div,.grid3>div{min-width:0}
+
+/* v1.6 timetable + period cards + LO meter */
+.tt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.tt-cell{background:var(--pearl);border-radius:8px;padding:4px 6px;text-align:center}
+.tt-cell .row{justify-content:center;gap:4px}.tt-n{min-width:18px;display:inline-block}
+.pcard{background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px}
+.pcard .seg button{font-size:.8rem;padding:6px 4px}
+.meter{background:var(--pearl);border-radius:10px;padding:10px;margin-top:10px}
+.mbar{height:8px;background:#e2ddd2;border-radius:4px;position:relative;overflow:hidden;margin:2px 0 6px}
+.mbar i{position:absolute;left:0;top:0;bottom:0;background:var(--teal)}.mbar b{position:absolute;top:0;bottom:0;background:var(--gold)}
+.donebtn{width:100%;margin-top:8px}.donebtn.on{background:var(--teal);color:#fff;border-color:var(--teal)}

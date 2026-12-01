@@ -10,13 +10,14 @@ function handleRoute() {
   if (!setupDone && ['setup', 'settings', 'comments'].indexOf(top) < 0) { if (S.profile && S.profile.setupDone) { /* masters became incomplete */ } else return route('#setup/1'); }
   $('#bottomnav').classList.toggle('hidden', !setupDone && top === 'setup');
   $$('#bottomnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === top || (top === 'section' && a.dataset.tab === 'dashboard') || (['form', 'checkin'].indexOf(top) >= 0 && a.dataset.tab === 'new') || (top === 'view' && a.dataset.tab === 'forms')); });
-  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin', 'comments'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
+  $('#backBtn').classList.toggle('hidden', ['section', 'form', 'view', 'checkin', 'comments', 'timetable'].indexOf(top) < 0 && !(top === 'setup' && setupDone));
   try {
     if (top === 'dashboard' || top === '') return viewDashboard();
     if (top === 'forms') return viewForms();
     if (top === 'new') return viewNew();
     if (top === 'masters') return viewMasters();
     if (top === 'comments') return viewComments();
+    if (top === 'timetable') return viewTimetable();
     if (top === 'settings') return viewSettings();
     if (top === 'setup') return viewSetup(Number(parts[1]) || 1);
     if (top === 'checkin') return viewCheckin();
