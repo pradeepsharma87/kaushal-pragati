@@ -25,13 +25,14 @@ var _tu = tabUsers;
 tabUsers = function () {
   A.users = null; _tu();
   var tries = 0, t = setInterval(function () {
-    if (!A.users || ++tries > 40) return;
+    if (A.tab !== 'users' || ++tries > 400) return clearInterval(t);
+    if (!A.users) return;
     var cards = $$('#body .card'); if (!cards.length) return;
     clearInterval(t);
     if (A.users.vtp) { cards[0].remove(); }
     var vc = cards[cards.length - 1], head = vc.querySelector('.row.between');
     if (head && !$('#uBulk')) head.insertAdjacentHTML('beforeend', '<button class="btn ghost sm" id="uBulk">⇪ Excel से कई user</button>');
-    $('#uBulk').onclick = bulkModal;
+    var ub = $('#uBulk'); if (ub) ub.onclick = bulkModal;
   }, 100);
 };
 
@@ -127,6 +128,34 @@ function tabHealth() {
     body('<div class="card"><h2>सिस्टम स्वास्थ्य</h2><table class="tbl"><tr><th></th><th>जाँच</th><th>स्थिति</th><th>सुझाव</th></tr>' + rows.map(function (x) { return '<tr><td>' + x[0] + '</td><td>' + x[1] + '</td><td>' + x[2] + '</td><td class="small">' + esc(x[3]) + '</td></tr>'; }).join('') + '</table></div>' +
       '<div class="card"><h3>सबसे बड़ी शीट</h3><table class="tbl small"><tr><th>शीट</th><th>पंक्तियाँ</th><th>cell</th></tr>' + r.tabs.map(function (t) { return '<tr><td>' + esc(t[0]) + '</td><td>' + t[1] + '</td><td>' + t[2].toLocaleString('en-IN') + '</td></tr>'; }).join('') + '</table></div>' +
       (r.stale.length ? '<div class="card"><h3>7 दिन से sync न करने वाले VT</h3><table class="tbl small"><tr><th>VT</th><th>नाम</th><th>आख़िरी sync</th><th>फ़ोन पर बाकी</th></tr>' + r.stale.map(function (v) { return '<tr><td>' + esc(v[0]) + '</td><td>' + esc(v[1]) + '</td><td>' + (v[2] ? new Date(v[2]).toLocaleString('en-IN') : 'कभी नहीं') + '</td><td>' + v[3] + '</td></tr>'; }).join('') + '</table></div>' : '') +
-      (r.errs.length ? '<div class="card"><h3>हाल की sync त्रुटियाँ</h3><table class="tbl small"><tr><th>समय</th><th>VT</th><th>काम</th><th>त्रुटि</th></tr>' + r.errs.map(function (e) { return '<tr>' + e.map(function (x) { return '<td>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>' : ''));
+      (r.errs.length ? '<div class="card"><h3>हाल की sync त्रुटियाँ</h3><table class="tbl small"><tr><th>समय</th><th>VT</th><th>काम</th><th>त्रुटि</th></tr>' + r.errs.map(function (e) { return '<tr>' + e.map(function (x) { return '<td>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>' : '') +
+      ((r.slow || []).length ? '<div class="card"><h3>⏱ सबसे धीमे 5 काम (पिछले 7 दिन)</h3><table class="tbl small"><tr><th>समय</th><th>User</th><th>काम</th><th>सेकंड</th></tr>' + r.slow.map(function (e) { return '<tr><td>' + esc(e[0]) + '</td><td>' + esc(e[1]) + '</td><td>' + esc(e[2]) + '</td><td><b>' + esc(e[3]) + '</b></td></tr>'; }).join('') + '</table><p class="tiny muted">5 सेकंड से ज़्यादा लेने वाले हर काम का समय Sync_Log के "Seconds" कॉलम में दर्ज होता है।</p></div>' : '<div class="card small muted">⏱ पिछले 7 दिन में कोई काम 5 सेकंड से धीमा दर्ज नहीं हुआ।</div>'));
   }).catch(function (e) { toast(e.message); });
 }
+
+/* ---------- v1.9.1 S6: data of a tab is fetched once and kept (10 min); any save clears it; ↻ fetches fresh ---------- */
+var MEMO = {}, MEMO_READ = { adminOverview: 1, adminMe: 1, adminUsers: 1, adminGetRules: 1, adminGetLists: 1, adminLog: 1, adminLoginLog: 1, adminHealth: 1, adminSessionInfo: 1, adminCurVersions: 1, adminCurRoles: 1, adminCurRole: 1 };
+var _apiNet = api;
+api = function (action, body) {
+  if (MEMO_READ[action]) {
+    var k = action + '|' + JSON.stringify(body || {}), m = MEMO[k];
+    if (m && Date.now() - m.t < 10 * 60000) return Promise.resolve(JSON.parse(m.v));
+    var seq = A.seq;
+    return _apiNet(action, body).then(function (j) {
+      if (j && j.ok) MEMO[k] = { t: Date.now(), v: JSON.stringify(j) };
+      if (seq !== A.seq) return new Promise(function () {});   // the user already moved to another tab – don't draw this one over it
+      return j;
+    });
+  }
+  if (action !== 'adminPreviewRules') MEMO = {};   // something is being changed → read fresh next time
+  return _apiNet(action, body);
+};
+function memoClear() { MEMO = {}; }
+(function () {
+  var tr = document.querySelector('#topbar .top-right'); if (!tr || document.getElementById('kpRef')) return;
+  var b = document.createElement('button'); b.id = 'kpRef'; b.className = 'sync-chip'; b.title = 'सर्वर से ताज़ा डेटा'; b.textContent = '↻';
+  b.onclick = function () { memoClear(); if (A.user && typeof show === 'function') { show(); toast('ताज़ा डेटा लाया जा रहा है…'); } };
+  tr.insertBefore(b, document.getElementById('logoutBtn'));
+})();
+var _logoutA = logout; logout = function () { memoClear(); _logoutA(); };
+var _showSeq = show; show = function () { A.seq = (A.seq || 0) + 1; return _showSeq.apply(this, arguments); };

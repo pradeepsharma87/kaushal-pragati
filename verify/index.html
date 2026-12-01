@@ -19,12 +19,14 @@
 <body>
 <header id="topbar">
   <div class="brand"><span class="brand-hi">कौशल प्रगति – सत्यापन</span><span class="brand-en" id="who">Field verification</span></div>
-  <div class="top-right"><span class="sync-chip" id="netChip">●</span><button class="sync-chip hidden" id="logoutBtn">⎋</button></div>
+  <div class="top-right"><span id="kpVer"></span><span class="sync-chip" id="netChip">●</span><button class="sync-chip hidden" id="logoutBtn">⎋</button></div>
 </header>
 <main id="main"><div class="splash">लोड हो रहा है…</div></main>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modalBox"></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="../config.js"></script>
+<script>window.KPU_CACHE_PREFIX = 'kpv-';</script>
+<script src="../kpupdate.js"></script>
 <script src="verify.js"></script>
 </body>
 </html>

@@ -141,7 +141,7 @@ function sendQueue() {
 
 /* ---------- start ---------- */
 (function () {
-  net(); $('#logoutBtn').classList.remove('hidden'); $('#logoutBtn').onclick = logout;
+  net(); if (window.KPU) KPU.label($('#kpVer')); $('#logoutBtn').classList.remove('hidden'); $('#logoutBtn').onclick = logout;
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
   var s = null; try { s = JSON.parse(sessionStorage.getItem('kpv_s') || 'null'); } catch (e) {}
   if (s) { V.user = s.user; V.token = s.token; return loadPlan(); }

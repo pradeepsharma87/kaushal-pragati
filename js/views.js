@@ -75,6 +75,7 @@ function viewDashboard() {
     }).join('')) +
     '<div class="btns no-print"><button class="btn ghost" id="dShare">' + L('WhatsApp पर साझा करें', 'Share on WhatsApp') + '</button><button class="btn ghost" id="dPrint">' + L('PDF / प्रिंट', 'PDF / Print') + '</button></div>';
   render(h); bindDiary(); bindActDiary(); bindC19Diary(); bindFolds(); bindHomeNotes();
+  if (window.KPU) { var vp = document.createElement('p'); vp.className = 'tiny muted center no-print'; $('#main').appendChild(vp); KPU.label(vp); }
   $$('[data-open]').forEach(function (c) { c.onclick = function () { route('#section/' + c.dataset.open); }; });
   $('#dPrint').onclick = function () { window.print(); };
   $('#dShare').onclick = function () {
@@ -143,6 +144,8 @@ function reqRow(name, done, req) { return '<tr><td>' + esc(name) + '</td><td><b>
 /* ================= MY FORMS ================= */
 var _fFilter = { type: 'all', status: 'all' };
 function viewForms() {
+  if (['all', 'draft', 'pending', 'synced', 'void'].indexOf(_fFilter.status) < 0) _fFilter.status = 'all';
+  if (['all', 'session', 'event', 'ojt', 'visit', 'guest', 'checkin'].indexOf(_fFilter.type) < 0) _fFilter.type = 'all';
   var types = [['all', 'सभी|All'], ['session', 'दैनिक सत्र|Sessions'], ['event', 'शैक्षणिक|Events'], ['ojt', 'OJT|OJT'], ['visit', 'विज़िट|Visits'], ['guest', 'अतिथि व्याख्यान|Guest'], ['checkin', 'Check-in|Check-in']];
   var stats = [['all', 'सभी|All'], ['draft', 'ड्राफ्ट|Draft'], ['pending', 'Sync बाकी|Pending'], ['synced', 'Synced|Synced'], ['void', 'Void|Void']];
   var items = myForms();
@@ -160,9 +163,9 @@ function viewForms() {
       return '<div class="list-item" data-fid="' + f.id + '"><div class="grow"><b>' + esc(formTitle(f)) + '</b><div class="small muted">' + fmtDate(f.date) + ' · ' + esc(sec ? sec.cls + '-' + sec.sec + ' ' + sec.jrName.split(' (')[0] : '') + (f.type === 'session' && f.held ? ' · ' + f.hours + 'h · ' + L('उप. ', 'P ') + f.present + '/' + f.enrolled : '') + '</div></div>' + statusBadge(f) + '</div>';
     }).join('') : '<p class="muted center">' + L('कोई फॉर्म नहीं', 'No forms') + '</p>') + '</div>' +
     '<div class="btns"><button class="btn ghost" id="fCsv">⇩ Excel (CSV)</button></div>');
-  $$('[data-ft]').forEach(function (b) { b.onclick = function () { _fFilter.type = b.dataset.ft; viewForms(); }; });
-  $$('[data-fs]').forEach(function (b) { b.onclick = function () { _fFilter.status = b.dataset.fs; viewForms(); }; });
-  $$('[data-fid]').forEach(function (r) { r.onclick = function () { var f = loadForm(r.dataset.fid); route(f.status === 'draft' ? '#form/' + (f.type === 'session' ? 'session' : f.atype) + '/' + f.id : '#view/' + f.id); }; });
+  $$('#main [data-ft]').forEach(function (b) { b.onclick = function () { _fFilter.type = b.dataset.ft; viewForms(); }; });
+  $$('#main [data-fs]').forEach(function (b) { b.onclick = function () { _fFilter.status = b.dataset.fs; viewForms(); }; });
+  $$('#main [data-fid]').forEach(function (r) { r.onclick = function () { var f = loadForm(r.dataset.fid); route(f.status === 'draft' ? '#form/' + (f.type === 'session' ? 'session' : f.atype) + '/' + f.id : '#view/' + f.id); }; });
   $$('[data-ci]').forEach(function (r) { r.onclick = function () { var c = S.checkins.filter(function (x) { return x.id === r.dataset.ci; })[0]; alertBox('Check-in ' + fmtDate(c.date) + ' ' + c.time, (c.selfie ? '<img class="photo-prev" src="' + esc(c.selfie) + '" onerror="this.remove()">' : '') + '<p class="small">' + (c.lat ? c.lat + ', ' + c.lng + ' (±' + c.acc + ' m)' : L('लोकेशन उपलब्ध नहीं', 'Location not available')) + '</p>'); }; });
   $('#fCsv').onclick = function () { exportFormsCSV(items); };
 }
@@ -314,8 +317,9 @@ function viewSettings() {
     '<li>' + L('हर दिन स्कूल पहुँचकर पहले Check-in करें, फिर हर सेक्शन का दैनिक सत्र भरें। सत्र न हुआ हो तो "नहीं" चुनकर कारण दें।', 'Check in daily on arrival, then fill the daily session for each section. If not held, choose "No" and give a reason.') + '</li>' +
     '<li>' + L('LO तभी "सत्यापित-पूर्ण" गिना जाएगा जब: आपने पूर्ण चिह्नित किया हो, निर्धारित घंटों के 50% से अधिक हुए हों, प्रायोगिक LO में फ़ोटो सहित प्रायोगिक सत्र हुआ हो, और 60% टॉपिक/गतिविधियाँ टिक हों।', 'An LO counts as verified-complete when: you marked it complete, more than 50% of planned hours are logged, a practical session with photo exists for practical LOs, and 60% of topics/activities are ticked.') + '</li>' +
     '<li>' + L('बिना इंटरनेट भी सब कुछ भरा जा सकता है; नेट आते ही अपने-आप sync होगा। ऊपर ↻ पर संख्या बाकी रिकॉर्ड दिखाती है।', 'Everything works offline; it syncs automatically when online. The number on ↻ shows pending records.') + '</li></ul></div>' +
-    '<div class="card"><h2>' + L('ऐप के बारे में', 'About') + '</h2><p class="small">' + L('कौशल प्रगति – पायलट संस्करण ', 'Kaushal Pragati – pilot version ') + CFG.APP_VERSION + '<br>' + L('पाठ्यक्रम: ', 'Curriculum: ') + activeJobroles().length + L(' जॉब रोल', ' job roles') + '<br>' + L('पाठ्यक्रम संस्करण: ', 'Curriculum version: ') + verLabel(S.curVer) + '<br>' + L('नियम संस्करण: ', 'Rules version: ') + verLabel(S.rulesVer) + '</p><button class="btn ghost sm" id="setBoot">↻ ' + L('नियम व पाठ्यक्रम अभी लाएँ', 'Fetch rules & curriculum now') + '</button> <button class="btn ghost sm" id="setResend">⇪ ' + L('सारा डेटा दोबारा भेजें', 'Send all data again') + '</button></div>' +
+    '<div class="card"><h2>' + L('ऐप के बारे में', 'About') + '</h2><p class="small">' + L('कौशल प्रगति – पायलट संस्करण ', 'Kaushal Pragati – pilot version ') + CFG.APP_VERSION + ' <button class="btn ghost sm" id="setUpd">🔄 ' + L('अपडेट जाँचें', 'Check for update') + '</button><br>' + L('पाठ्यक्रम: ', 'Curriculum: ') + activeJobroles().length + L(' जॉब रोल', ' job roles') + '<br>' + L('पाठ्यक्रम संस्करण: ', 'Curriculum version: ') + verLabel(S.curVer) + '<br>' + L('नियम संस्करण: ', 'Rules version: ') + verLabel(S.rulesVer) + '</p><button class="btn ghost sm" id="setBoot">↻ ' + L('नियम व पाठ्यक्रम अभी लाएँ', 'Fetch rules & curriculum now') + '</button> <button class="btn ghost sm" id="setResend">⇪ ' + L('सारा डेटा दोबारा भेजें', 'Send all data again') + '</button></div>' +
     '<button class="btn red block" id="setOut">⎋ ' + L('लॉगआउट', 'Log out') + '</button>');
+  if ($('#setUpd')) $('#setUpd').onclick = function () { if (window.KPU) KPU.check(true); };
   $$('#setLang button').forEach(function (b) { b.onclick = function () { setLang(b.dataset.v); viewSettings(); }; });
   $$('#setTheme button').forEach(function (b) { b.onclick = function () { setTheme(b.dataset.v); viewSettings(); }; });
   $('#setPin').onclick = pinModal; bindDisplaySettings();

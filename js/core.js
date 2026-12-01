@@ -143,7 +143,6 @@ function api(action, body, timeoutMs) {
       clearTimeout(timer);
       if (j && j.error === 'auth') { S.authError = true; updateTopbar(); }
       if (j && j.error === 'revoked') { forceRelogin(); throw new Error('revoked'); }
-      if (j && j.appLatest && cmpVer(j.appLatest, CFG.APP_VERSION) > 0) showUpdateBar(true);
       if (j && action !== 'bootstrap' && action !== 'login' && S.user && !S.user.demo && ((j.rulesVer && j.rulesVer !== S.rulesVer) || (j.curVer && S.curVer && j.curVer !== S.curVer))) { clearTimeout(S._bt); S._bt = setTimeout(function () { bootstrap(); }, 800); }
       if (j && j.epoch !== undefined && S.user && action !== 'login' && S.user.epoch !== undefined && String(j.epoch) !== String(S.user.epoch)) { dataReset(j.epoch); throw new Error('reset'); }
       return j;
@@ -487,6 +486,7 @@ function photoHash(str) {
 /* ---------- v1.7: app update banner ---------- */
 function cmpVer(a, b) { var x = String(a || '0').split('.'), y = String(b || '0').split('.'); for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (Number(x[i]) || 0) - (Number(y[i]) || 0); if (d) return d > 0 ? 1 : -1; } return 0; }
 function showUpdateBar(server) {
+  if (window.KPU) return KPU.check(false);   // v1.9.1: one shared pop-up for all apps (checks the version uploaded on GitHub)
   if (document.getElementById('updBar')) return;
   var b = document.createElement('div'); b.id = 'updBar'; b.className = 'updbar no-print';
   b.innerHTML = '<span>⬆ ' + (server ? L('ऐप का नया वर्ज़न उपलब्ध है', 'A new app version is available') : L('नया वर्ज़न तैयार है', 'New version is ready')) + '</span><button class="btn gold sm" id="updGo">' + L('अभी अपडेट करें', 'Update now') + '</button>';

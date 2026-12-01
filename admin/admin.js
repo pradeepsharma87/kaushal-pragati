@@ -378,6 +378,8 @@ function tabMe() {
 
 /* ---------------- start ---------------- */
 (function () {
+  if (window.KPU) KPU.label(document.getElementById('kpVer'));
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});   // v1.9.1 S2
   if (!CFG || !/^https?:/.test(CFG.API_URL || '')) return render('<div class="alert err">config.js में API_URL नहीं है।</div>');
   try { var s = JSON.parse(sessionStorage.getItem('kp_admin') || 'null'); if (s) { A.user = s.user; A.token = s.token; } } catch (e) {}
   if (A.user) api('adminMe').then(function (r) { if (r.ok) { A.user = r.user; start(); } else viewLogin(); }).catch(function () { viewLogin(); });

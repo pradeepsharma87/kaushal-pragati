@@ -32,12 +32,14 @@
 <body>
 <header id="topbar">
   <div class="brand"><span class="brand-hi">कौशल प्रगति – Admin</span><span class="brand-en" id="who">Admin Support App</span></div>
-  <div class="top-right"><button class="sync-chip hidden" id="logoutBtn">⎋ लॉगआउट</button></div>
+  <div class="top-right"><span id="kpVer"></span><button class="sync-chip hidden" id="logoutBtn">⎋ लॉगआउट</button></div>
 </header>
 <main id="main"><div class="splash">लोड हो रहा है…</div></main>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modalBox"></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="../config.js"></script>
+<script>window.KPU_CACHE_PREFIX = 'kpa-';</script>
+<script src="../kpupdate.js"></script>
 <script src="admin.js"></script>
 <script src="admin18.js"></script>
 </body>

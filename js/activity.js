@@ -312,7 +312,9 @@ function actDiaryBlock() {
     }
   });
   if (!rows.length) return '';
-  return '<div class="card"><h2 style="margin-top:0">🗂 ' + L('बाकी गतिविधियाँ', 'Pending activities') + '</h2>' + rows.join('') + '</div>';
+  // v1.9.1: opens / closes like the other home sections; count + overdue stay visible when closed
+  var over = rows.filter(function (r) { return r.indexOf('alert err') >= 0; }).length;
+  return fold('acts', '🗂 ' + L('बाकी गतिविधियाँ', 'Pending activities') + ' <span class="muted small">· ' + rows.length + '</span>' + (over ? ' <span class="badge void">⚠ ' + over + L(' बकाया', ' overdue') + '</span>' : ''), rows.join(''), true);
 }
 function bindActDiary() {
   $$('[data-aplan]').forEach(function (b) { b.onclick = function () { var p = loadForm(b.dataset.aplan); route('#form/' + p.atype + '/' + p.id); }; });

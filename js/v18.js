@@ -12,7 +12,8 @@ function bindFolds() { $$('[data-fold]').forEach(function (d) { d.addEventListen
 /* ---------- A2: text size & high contrast ---------- */
 function applyDisplay() {
   var fs = localStorage.getItem('kp_fs') || 'n', hc = localStorage.getItem('kp_hc') === '1';
-  document.documentElement.setAttribute('data-fs', fs); document.documentElement.toggleAttribute('data-hc', hc);
+  var de = document.documentElement; de.removeAttribute('data-fs'); de.removeAttribute('data-hc');   // v1.9.1: old names clashed with the My-forms filter buttons
+  de.setAttribute('data-kpfs', fs); de.toggleAttribute('data-kphc', hc);
 }
 function displaySettingsHtml() {
   var fs = localStorage.getItem('kp_fs') || 'n', hc = localStorage.getItem('kp_hc') === '1';
@@ -138,6 +139,7 @@ function feedbackModal() {
 
 /* ---------- A8: what's new (once per version) ---------- */
 var WHATS_NEW = {
+  '1.9.1': ['सुधार: होम या Settings में टैप करने पर "मेरे फॉर्म" खुल जाना और वहाँ फॉर्म न दिखना – ठीक किया', 'होम पर "बाकी गतिविधियाँ" और "छात्र-स्तर के काम" भी टैप करके खोलें/बंद करें', 'नया संस्करण आने पर पॉप-अप में "अभी अपडेट करें" बटन; Settings में "अपडेट जाँचें"'],
   '1.9.0': ['इकाई पूरी होने पर होम पर "छात्र-दक्षता भरें" – हर छात्र: सक्षम / अभी नहीं / अनुपस्थित।', '🩹 उपचारात्मक सूची: "अभी नहीं" या 33% से कम अंक वाले छात्र, उपचारात्मक सत्र और दोबारा आकलन।', '🎓 पास-आउट छात्रों से 3 और 6 महीने बाद संपर्क (मोबाइल और सहमति पास-आउट के समय)।', 'संस्था में MoU, OJT सीटें; विज़िट/OJT के बाद "अगले साल भी जुड़ेगी?"', 'होम छोटा, अक्षर का आकार, "?" मदद, छात्र कार्रवाई, शिकायत/सुझाव, फ़ोन में नाम सुरक्षित (PIN लगाएँ)।'],
   '1.8.0': ['होम छोटा: "इस सप्ताह", "समग्र प्रगति", "सेक्शन-वार" टैप करके खोलें/बंद करें।', 'Settings में अक्षर का आकार व ज़्यादा contrast।', 'हर पेज के शीर्षक पर "?" – मदद।', 'मास्टर्स → छात्र → "छात्र कार्रवाई": अगली कक्षा / पास-आउट / स्कूल छोड़ा (कारण सहित)।', 'Settings → "शिकायत / सुझाव" भेजें।', 'छात्रों के नाम फ़ोन में सुरक्षित (encrypted) – ऐप PIN या पासवर्ड से खुलेगा। PIN लगाएँ ताकि हर बार पासवर्ड न डालना पड़े।']
 };

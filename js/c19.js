@@ -159,7 +159,8 @@ function c19DiaryBlock() {
   if (openN) rows.push('<div class="row between small" style="margin:4px 0"><span>🩹 ' + L('उपचारात्मक: ', 'Remedial: ') + openN + L(' छात्र-मामले', ' student cases') + (old ? ' (' + old + L(' 30 दिन से पुराने', ' older than 30 days') + ')' : '') + '</span><a class="btn ghost sm" href="#remedial">' + L('देखें', 'Open') + ' →</a></div>');
   var tr = tracerTasks().filter(function (x) { return x.isDue && !x.rec; }).length;
   if (tr) rows.push('<div class="row between small" style="margin:4px 0"><span>🎓 ' + L('पूर्व-छात्र संपर्क: ', 'Alumni calls: ') + tr + '</span><a class="btn ghost sm" href="#tracer">' + L('देखें', 'Open') + ' →</a></div>');
-  return rows.length ? '<div class="card"><h2 style="margin-top:0">📋 ' + L('छात्र-स्तर के काम', 'Student-level tasks') + '</h2>' + rows.join('') + '</div>' : '';
+  if (!rows.length) return '';
+  return fold('stu', '📋 ' + L('छात्र-स्तर के काम', 'Student-level tasks') + ' <span class="muted small">· ' + rows.length + '</span>' + (old ? ' <span class="badge void">⚠ ' + old + L(' पुराने', ' old') + '</span>' : ''), rows.join(''), true);
 }
 function bindC19Diary() { $$('[data-comp]').forEach(function (b) { b.onclick = function () { var p = b.dataset.comp.split('|'); location.hash = '#comp/' + p[0] + '/' + encodeURIComponent(p[1] + '|' + p[2]); }; }); }
 

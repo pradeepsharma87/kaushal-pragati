@@ -305,6 +305,7 @@ function bindPhotos(root) {
 /* ---------------- start ---------------- */
 window.addEventListener('DOMContentLoaded', function () {
   document.documentElement.lang = LANG;
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});   // v1.9.1 S2
   if (!CFG || !/^https?:/.test(CFG.API_URL || '')) { $('#app').innerHTML = '<div class="splash">config.js में API_URL नहीं है।</div>'; return; }
   try { var s = JSON.parse(sessionStorage.getItem('kp_dash') || 'null'); if (s) { A.user = s.user; A.token = s.token; } } catch (e) {}
   if (A.user) load(); else viewLogin();
